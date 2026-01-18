@@ -20,7 +20,8 @@ INSERT INTO activity_logs (
     actor_id, 
     target_model_type, 
     target_model_id, 
-    ip
+    ip,
+    organization_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6
+    $1, $2, $3, $4, $5, $6, NULLIF($7, 0)
 );

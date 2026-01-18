@@ -166,7 +166,8 @@ func handleGetViewConversations(r *fastglue.Request) error {
 		return sendErrorEnvelope(r, err)
 	}
 
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -286,7 +287,8 @@ func handleGetConversation(r *fastglue.Request) error {
 		auser = r.RequestCtx.UserValue("user").(amodels.User)
 	)
 
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -308,7 +310,8 @@ func handleUpdateConversationAssigneeLastSeen(r *fastglue.Request) error {
 		uuid  = r.RequestCtx.UserValue("uuid").(string)
 		auser = r.RequestCtx.UserValue("user").(amodels.User)
 	)
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -330,7 +333,8 @@ func handleGetConversationParticipants(r *fastglue.Request) error {
 		uuid  = r.RequestCtx.UserValue("uuid").(string)
 		auser = r.RequestCtx.UserValue("user").(amodels.User)
 	)
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -359,7 +363,8 @@ func handleUpdateUserAssignee(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.errorParsing", "name", "{globals.terms.request}"), nil, envelope.InputError)
 	}
 
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -397,7 +402,8 @@ func handleUpdateTeamAssignee(r *fastglue.Request) error {
 
 	assigneeID := req.AssigneeID
 
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -442,7 +448,8 @@ func handleUpdateConversationPriority(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.empty", "name", "`priority`"), nil, envelope.InputError)
 	}
 
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -489,7 +496,8 @@ func handleUpdateConversationStatus(r *fastglue.Request) error {
 	}
 
 	// Enforce conversation access.
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -540,7 +548,8 @@ func handleUpdateConversationtags(r *fastglue.Request) error {
 
 	tagNames := req.Tags
 
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -569,7 +578,8 @@ func handleUpdateConversationCustomAttributes(r *fastglue.Request) error {
 	}
 
 	// Enforce conversation access.
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -599,7 +609,8 @@ func handleUpdateContactCustomAttributes(r *fastglue.Request) error {
 	}
 
 	// Enforce conversation access.
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -607,7 +618,7 @@ func handleUpdateContactCustomAttributes(r *fastglue.Request) error {
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
-	if err := app.user.UpdateCustomAttributes(conversation.ContactID, attributes); err != nil {
+	if err = app.user.UpdateCustomAttributes(conversation.ContactID, attributes, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 	// Broadcast update.
@@ -638,7 +649,8 @@ func handleRemoveUserAssignee(r *fastglue.Request) error {
 		uuid  = r.RequestCtx.UserValue("uuid").(string)
 		auser = r.RequestCtx.UserValue("user").(amodels.User)
 	)
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -659,7 +671,8 @@ func handleRemoveTeamAssignee(r *fastglue.Request) error {
 		uuid  = r.RequestCtx.UserValue("uuid").(string)
 		auser = r.RequestCtx.UserValue("user").(amodels.User)
 	)
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -702,7 +715,8 @@ func handleCreateConversation(r *fastglue.Request) error {
 	}
 
 	to := []string{req.Email}
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -721,6 +735,7 @@ func handleCreateConversation(r *fastglue.Request) error {
 
 	// Create conversation first.
 	conversationID, conversationUUID, err := app.conversation.CreateConversation(
+		orgID,
 		contact.ID,
 		contact.ContactChannelID,
 		req.InboxID,

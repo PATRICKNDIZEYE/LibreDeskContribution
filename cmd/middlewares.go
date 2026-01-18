@@ -8,6 +8,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/user/models"
 	"github.com/valyala/fasthttp"
+	"github.com/volatiletech/null/v9"
 	"github.com/zerodha/fastglue"
 	"github.com/zerodha/simplesessions/v3"
 )
@@ -49,7 +50,9 @@ func authenticateUser(r *fastglue.Request, app *App) (models.User, error) {
 	}
 
 	// Get agent user from cache or load it.
-	user, err = app.user.GetAgentCachedOrLoad(sessUser.ID)
+	// For authentication, we don't have organization_id yet, so pass NULL
+	// The query allows NULL which will work for authentication
+	user, err = app.user.GetAgentCachedOrLoad(sessUser.ID, null.Int{})
 	if err != nil {
 		return user, err
 	}
@@ -60,6 +63,11 @@ func authenticateUser(r *fastglue.Request, app *App) (models.User, error) {
 			app.lo.Error("error destroying session", "error", err)
 		}
 		return user, envelope.NewError(envelope.PermissionError, app.i18n.T("user.accountDisabled"), nil)
+	}
+
+	// Validate organization_id for non-system users
+	if !user.IsSystemUser() && !user.OrganizationID.Valid {
+		return user, envelope.NewError(envelope.PermissionError, "User missing organization_id", nil)
 	}
 
 	return user, nil
@@ -80,12 +88,19 @@ func tryAuth(handler fastglue.FastRequestHandler) fastglue.FastRequestHandler {
 		}
 
 		// Set user in context if authentication succeeded.
+		orgID := 0
+		if user.OrganizationID.Valid {
+			orgID = int(user.OrganizationID.Int)
+		}
 		r.RequestCtx.SetUserValue("user", amodels.User{
-			ID:        user.ID,
-			Email:     user.Email.String,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
+			ID:             user.ID,
+			OrganizationID: orgID,
+			Email:          user.Email.String,
+			FirstName:      user.FirstName,
+			LastName:       user.LastName,
 		})
+		// Also store organization_id separately for easy access
+		r.RequestCtx.SetUserValue("organization_id", orgID)
 
 		return handler(r)
 	}
@@ -110,12 +125,19 @@ func auth(handler fastglue.FastRequestHandler) fastglue.FastRequestHandler {
 		}
 
 		// Set user in the request context.
+		orgID := 0
+		if user.OrganizationID.Valid {
+			orgID = user.OrganizationID.Int
+		}
 		r.RequestCtx.SetUserValue("user", amodels.User{
-			ID:        user.ID,
-			Email:     user.Email.String,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
+			ID:             user.ID,
+			OrganizationID: orgID,
+			Email:          user.Email.String,
+			FirstName:      user.FirstName,
+			LastName:       user.LastName,
 		})
+		// Also store organization_id separately for easy access
+		r.RequestCtx.SetUserValue("organization_id", orgID)
 
 		return handler(r)
 	}
@@ -154,15 +176,34 @@ func perm(handler fastglue.FastRequestHandler, perm string) fastglue.FastRequest
 		}
 
 		// Set user in the request context.
+		orgID := 0
+		if user.OrganizationID.Valid {
+			orgID = user.OrganizationID.Int
+		}
 		r.RequestCtx.SetUserValue("user", amodels.User{
-			ID:        user.ID,
-			Email:     user.Email.String,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
+			ID:             user.ID,
+			OrganizationID: orgID,
+			Email:          user.Email.String,
+			FirstName:      user.FirstName,
+			LastName:       user.LastName,
 		})
+		// Also store organization_id separately for easy access
+		r.RequestCtx.SetUserValue("organization_id", orgID)
 
 		return handler(r)
 	}
+}
+
+// getOrganizationID extracts organization_id from request context
+func getOrganizationID(r *fastglue.Request) int {
+	if orgID, ok := r.RequestCtx.UserValue("organization_id").(int); ok {
+		return orgID
+	}
+	// Fallback: try to get from user object
+	if user, ok := r.RequestCtx.UserValue("user").(amodels.User); ok {
+		return user.OrganizationID
+	}
+	return 0
 }
 
 // authPage ensures the user is logged in; otherwise, redirects to the login page.
@@ -217,6 +258,22 @@ func notAuthPage(handler fastglue.FastRequestHandler) fastglue.FastRequestHandle
 			}
 			return r.RedirectURI(nextURI, fasthttp.StatusFound, nil, "")
 		}
+		return handler(r)
+	}
+}
+
+// cors middleware handles Cross-Origin Resource Sharing.
+func cors(handler fastglue.FastRequestHandler) fastglue.FastRequestHandler {
+	return func(r *fastglue.Request) error {
+		r.RequestCtx.Response.Header.Set("Access-Control-Allow-Origin", "*")
+		r.RequestCtx.Response.Header.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+		r.RequestCtx.Response.Header.Set("Access-Control-Allow-Headers", "Content-Type, X-Widget-Signature")
+
+		if string(r.RequestCtx.Method()) == "OPTIONS" {
+			r.RequestCtx.SetStatusCode(http.StatusOK)
+			return nil
+		}
+
 		return handler(r)
 	}
 }

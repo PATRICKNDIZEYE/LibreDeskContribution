@@ -1,7 +1,11 @@
 <template>
   <div class="flex w-full h-screen text-foreground bg-canvas p-1.5">
     <!-- Icon sidebar always visible -->
-    <SidebarProvider style="--sidebar-width: 3rem" class="w-auto z-50">
+    <SidebarProvider
+      v-if="!isSuperAdmin"
+      style="--sidebar-width: 3rem"
+      class="w-auto z-50"
+    >
       <ShadcnSidebar collapsible="none" class="border rounded-lg overflow-hidden">
         <SidebarContent>
           <SidebarGroup>
@@ -80,6 +84,7 @@
     <!-- Main sidebar that collapses -->
     <div class="flex-1">
       <Sidebar
+        v-if="!isSuperAdmin"
         :userTeams="userStore.teams"
         :userViews="userViews"
         :sharedViews="sharedViewStore.sharedViewList"
@@ -100,6 +105,9 @@
         </div>
         <ViewForm v-model:openDialog="openCreateViewForm" v-model:view="view" />
       </Sidebar>
+      <div v-else class="flex flex-col h-full rounded-lg overflow-hidden bg-background">
+        <RouterView class="flex-grow" />
+      </div>
     </div>
   </div>
 
@@ -111,7 +119,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 import { RouterView } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { initWS } from '@/websocket.js'
@@ -264,3 +272,4 @@ const refreshViews = (data) => {
   height: 100%;
 }
 </style>
+const isSuperAdmin = computed(() => userStore.hasRole('SuperAdmin'))

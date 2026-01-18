@@ -58,7 +58,8 @@ type agentReq struct {
 // handleGetAgents returns all agents.
 func handleGetAgents(r *fastglue.Request) error {
 	var app = r.Context.(*App)
-	agents, err := app.user.GetAgents()
+	orgID := getOrganizationID(r)
+	agents, err := app.user.GetAgents(null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -68,7 +69,8 @@ func handleGetAgents(r *fastglue.Request) error {
 // handleGetAgentsCompact returns all agents in a compact format.
 func handleGetAgentsCompact(r *fastglue.Request) error {
 	var app = r.Context.(*App)
-	agents, err := app.user.GetAgentsCompact()
+	orgID := getOrganizationID(r)
+	agents, err := app.user.GetAgentsCompact(null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -82,7 +84,8 @@ func handleGetAgent(r *fastglue.Request) error {
 	if err != nil || id <= 0 {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.invalid", "name", "`id`"), nil, envelope.InputError)
 	}
-	agent, err := app.user.GetAgent(id, "")
+	orgID := getOrganizationID(r)
+	agent, err := app.user.GetAgent(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -103,8 +106,9 @@ func handleUpdateAgentAvailability(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.errorParsing", "name", "{globals.terms.request}"), nil, envelope.InputError)
 	}
 
+	orgID := getOrganizationID(r)
 	// Fetch entire agent
-	agent, err := app.user.GetAgent(auser.ID, "")
+	agent, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -115,19 +119,19 @@ func handleUpdateAgentAvailability(r *fastglue.Request) error {
 	}
 
 	// Update availability status
-	if err := app.user.UpdateAvailability(auser.ID, availReq.Status); err != nil {
+	if err := app.user.UpdateAvailability(auser.ID, availReq.Status, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
 	// Skip activity log if agent returns online from away (to avoid spam).
 	if !(agent.AvailabilityStatus == models.Away && availReq.Status == models.Online) {
-		if err := app.activityLog.UserAvailability(auser.ID, auser.Email, availReq.Status, ip, "", 0); err != nil {
+		if err := app.activityLog.UserAvailability(auser.ID, auser.Email, availReq.Status, ip, "", 0, orgID); err != nil {
 			app.lo.Error("error creating activity log", "error", err)
 		}
 	}
 
 	// Fetch updated agent and return
-	agent, err = app.user.GetAgent(auser.ID, "")
+	agent, err = app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -162,9 +166,10 @@ func handleUpdateCurrentAgent(r *fastglue.Request) error {
 
 	files, ok := form.File["files"]
 
+	orgID := getOrganizationID(r)
 	// Upload avatar?
 	if ok && len(files) > 0 {
-		agent, err := app.user.GetAgent(auser.ID, "")
+		agent, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 		if err != nil {
 			return sendErrorEnvelope(r, err)
 		}
@@ -174,7 +179,7 @@ func handleUpdateCurrentAgent(r *fastglue.Request) error {
 	}
 
 	// Fetch updated agent and return.
-	agent, err := app.user.GetAgent(auser.ID, "")
+	agent, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -198,7 +203,8 @@ func handleCreateAgent(r *fastglue.Request) error {
 		return err
 	}
 
-	agent, err := app.user.CreateAgent(req.FirstName, req.LastName, req.Email, req.Roles)
+	orgID := getOrganizationID(r)
+	agent, err := app.user.CreateAgent(req.FirstName, req.LastName, req.Email, req.Roles, orgID)
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -210,7 +216,7 @@ func handleCreateAgent(r *fastglue.Request) error {
 
 	if req.SendWelcomeEmail {
 		// Generate reset token.
-		resetToken, err := app.user.SetResetPasswordToken(agent.ID)
+		resetToken, err := app.user.SetResetPasswordToken(agent.ID, null.IntFrom(orgID))
 		if err != nil {
 			return sendErrorEnvelope(r, err)
 		}
@@ -235,7 +241,7 @@ func handleCreateAgent(r *fastglue.Request) error {
 	}
 
 	// Refetch agent as other details might've changed.
-	agent, err = app.user.GetAgent(agent.ID, "")
+	agent, err = app.user.GetAgent(agent.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -265,14 +271,15 @@ func handleUpdateAgent(r *fastglue.Request) error {
 		return err
 	}
 
-	agent, err := app.user.GetAgent(id, "")
+	orgID := getOrganizationID(r)
+	agent, err := app.user.GetAgent(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 	oldAvailabilityStatus := agent.AvailabilityStatus
 
 	// Update agent with individual fields
-	if err = app.user.UpdateAgent(id, req.FirstName, req.LastName, req.Email, req.Roles, req.Enabled, req.AvailabilityStatus, req.NewPassword); err != nil {
+	if err = app.user.UpdateAgent(id, req.FirstName, req.LastName, req.Email, req.Roles, req.Enabled, req.AvailabilityStatus, req.NewPassword, orgID); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
@@ -281,14 +288,14 @@ func handleUpdateAgent(r *fastglue.Request) error {
 
 	// Create activity log if user availability status changed.
 	if oldAvailabilityStatus != req.AvailabilityStatus {
-		if err := app.activityLog.UserAvailability(auser.ID, auser.Email, req.AvailabilityStatus, ip, req.Email, id); err != nil {
+		if err := app.activityLog.UserAvailability(auser.ID, auser.Email, req.AvailabilityStatus, ip, req.Email, id, orgID); err != nil {
 			app.lo.Error("error creating activity log", "error", err)
 		}
 	}
 
 	// Log activity if password was changed.
 	if req.NewPassword != "" {
-		if err := app.activityLog.PasswordSet(auser.ID, auser.Email, ip, id, req.Email); err != nil {
+		if err := app.activityLog.PasswordSet(auser.ID, auser.Email, ip, id, req.Email, orgID); err != nil {
 			app.lo.Error("error creating activity log", "error", err)
 		}
 	}
@@ -299,7 +306,7 @@ func handleUpdateAgent(r *fastglue.Request) error {
 	}
 
 	// Refetch agent and return.
-	agent, err = app.user.GetAgent(id, "")
+	agent, err = app.user.GetAgent(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -323,8 +330,9 @@ func handleDeleteAgent(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("user.userCannotDeleteSelf"), nil, envelope.InputError)
 	}
 
+	orgID := getOrganizationID(r)
 	// Soft delete user.
-	if err = app.user.SoftDeleteAgent(id); err != nil {
+	if err = app.user.SoftDeleteAgent(id, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
@@ -342,7 +350,8 @@ func handleGetCurrentAgent(r *fastglue.Request) error {
 		app   = r.Context.(*App)
 		auser = r.RequestCtx.UserValue("user").(amodels.User)
 	)
-	u, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	u, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -356,8 +365,9 @@ func handleDeleteCurrentAgentAvatar(r *fastglue.Request) error {
 		auser = r.RequestCtx.UserValue("user").(amodels.User)
 	)
 
+	orgID := getOrganizationID(r)
 	// Get user
-	agent, err := app.user.GetAgent(auser.ID, "")
+	agent, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -374,7 +384,7 @@ func handleDeleteCurrentAgentAvatar(r *fastglue.Request) error {
 		return sendErrorEnvelope(r, err)
 	}
 
-	if err = app.user.UpdateAvatar(agent.ID, ""); err != nil {
+	if err = app.user.UpdateAvatar(agent.ID, "", null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 	return r.SendEnvelope(true)
@@ -400,13 +410,21 @@ func handleResetPassword(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.empty", "name", "`email`"), nil, envelope.InputError)
 	}
 
-	agent, err := app.user.GetAgent(0, resetReq.Email)
+	// For password reset, we need to find the user first. Since we don't have org_id from email alone,
+	// we'll use NULL which allows finding users across organizations (for password reset flow)
+	// TODO: Consider if we want to restrict password reset to specific organizations
+	agent, err := app.user.GetAgent(0, resetReq.Email, null.Int{})
 	if err != nil {
 		// Send 200 even if user not found, to prevent email enumeration.
 		return r.SendEnvelope(true)
 	}
 
-	token, err := app.user.SetResetPasswordToken(agent.ID)
+	// Use the agent's organization_id for the token
+	orgID := 0
+	if agent.OrganizationID.Valid {
+		orgID = agent.OrganizationID.Int
+	}
+	token, err := app.user.SetResetPasswordToken(agent.ID, null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -453,7 +471,10 @@ func handleSetPassword(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.empty", "name", "{globals.terms.password}"), nil, envelope.InputError)
 	}
 
-	if err := app.user.ResetPassword(req.Token, req.Password); err != nil {
+	// For password reset with token, we don't know the org_id, so use NULL
+	// The query allows NULL which will match across organizations
+	// TODO: Consider if we want to restrict password reset to specific organizations
+	if err := app.user.ResetPassword(req.Token, req.Password, null.Int{}); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
@@ -520,7 +541,8 @@ func uploadUserAvatar(r *fastglue.Request, user models.User, files []*multipart.
 		return envelope.NewError(envelope.GeneralError, app.i18n.Ts("globals.messages.errorUploading", "name", "{globals.terms.file}"), nil)
 	}
 
-	if err := app.user.UpdateAvatar(user.ID, path); err != nil {
+	orgID := getOrganizationID(r)
+	if err := app.user.UpdateAvatar(user.ID, path, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 	return nil
@@ -536,8 +558,9 @@ func handleGenerateAPIKey(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.invalid", "name", "`id`"), nil, envelope.InputError)
 	}
 
+	orgID := getOrganizationID(r)
 	// Check if user exists
-	user, err := app.user.GetAgent(id, "")
+	user, err := app.user.GetAgent(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -570,14 +593,15 @@ func handleRevokeAPIKey(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.invalid", "name", "`id`"), nil, envelope.InputError)
 	}
 
+	orgID := getOrganizationID(r)
 	// Check if user exists
-	_, err := app.user.GetAgent(id, "")
+	_, err := app.user.GetAgent(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
 	// Revoke API key
-	if err := app.user.RevokeAPIKey(id); err != nil {
+	if err := app.user.RevokeAPIKey(id, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 

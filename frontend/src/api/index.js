@@ -61,6 +61,9 @@ const searchContacts = (params) => http.get('/api/v1/contacts/search', { params 
 const getEmailNotificationSettings = () => http.get('/api/v1/settings/notifications/email')
 const updateEmailNotificationSettings = (data) =>
   http.put('/api/v1/settings/notifications/email', data)
+const getOrganizations = () => http.get('/api/v1/organizations')
+const createOrganization = (data) => http.post('/api/v1/organizations', data)
+const updateOrganization = (id, data) => http.put(`/api/v1/organizations/${id}`, data)
 const getPriorities = () => http.get('/api/v1/priorities')
 const getStatuses = () => http.get('/api/v1/statuses')
 const createStatus = (data) => http.post('/api/v1/statuses', data)
@@ -577,6 +580,9 @@ export default {
   getUsersCompact,
   getEmailNotificationSettings,
   updateEmailNotificationSettings,
+  getOrganizations,
+  createOrganization,
+  updateOrganization,
   saveDraft,
   getAllDrafts,
   deleteDraft,

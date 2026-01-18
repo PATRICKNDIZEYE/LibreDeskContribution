@@ -155,7 +155,8 @@ func handleServeMedia(r *fastglue.Request) error {
 		uuid  = r.RequestCtx.UserValue("uuid").(string)
 	)
 
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}

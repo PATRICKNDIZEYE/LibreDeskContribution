@@ -152,6 +152,8 @@ const navigateToViewInbox = (viewID) => {
 const filteredAdminNavItems = computed(() => filterNavItems(adminNavItems, userStore.can))
 const filteredReportsNavItems = computed(() => filterNavItems(reportsNavItems, userStore.can))
 const filteredContactsNavItems = computed(() => filterNavItems(contactNavItems, userStore.can))
+const isSystemUser = computed(() => userStore.email?.toLowerCase() === 'system')
+const isSuperAdminUser = computed(() => userStore.hasRole('SuperAdmin') || isSystemUser.value)
 
 // For auto opening admin collapsibles when a child route is active
 const openAdminCollapsible = ref(null)
@@ -322,6 +324,37 @@ const viewToDelete = ref(null)
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </Collapsible>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        </SidebarContent>
+      </Sidebar>
+    </template>
+
+    <!-- Superadmin Sidebar -->
+    <template v-if="route.matched.some((record) => record.name && record.name.startsWith('superadmin'))">
+      <Sidebar collapsible="offcanvas" class="sidebar-secondary">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <div class="flex flex-col items-start justify-between w-full px-1">
+                <span class="font-semibold text-xl">Superadmin</span>
+                <div class="text-xs text-muted-foreground">
+                  ({{ settingsStore.settings['app.version'] }})
+                </div>
+              </div>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup v-if="isSuperAdminUser">
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton :isActive="isActiveParent('/superadmin/organizations')" asChild>
+                  <router-link to="/superadmin/organizations">
+                    <span>Organizations</span>
+                  </router-link>
+                </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroup>

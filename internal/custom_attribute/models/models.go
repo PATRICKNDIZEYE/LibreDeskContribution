@@ -7,10 +7,11 @@ import (
 )
 
 type CustomAttribute struct {
-	ID          int            `db:"id" json:"id"`
-	CreatedAt   time.Time      `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time      `db:"updated_at" json:"updated_at"`
-	Name        string         `db:"name" json:"name"`
+	ID             int            `db:"id" json:"id"`
+	CreatedAt      time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time      `db:"updated_at" json:"updated_at"`
+	OrganizationID int            `db:"organization_id" json:"organization_id"`
+	Name           string         `db:"name" json:"name"`
 	Description string         `db:"description" json:"description"`
 	AppliesTo   string         `db:"applies_to" json:"applies_to"`
 	Key         string         `db:"key" json:"key"`

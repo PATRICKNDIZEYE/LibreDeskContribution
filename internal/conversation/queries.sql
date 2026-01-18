@@ -6,14 +6,15 @@ WHERE snoozed_until <= NOW();
 -- name: insert-conversation
 WITH 
 status_id AS (
-   SELECT id FROM conversation_statuses WHERE name = $3
+   SELECT id FROM conversation_statuses WHERE name = $3 AND organization_id = $10
 ),
 reference_number AS (
    SELECT generate_reference_number($8) AS reference_number
 )
 INSERT INTO conversations
-(contact_id, contact_channel_id, status_id, inbox_id, last_message, last_message_at, subject, reference_number)
+(organization_id, contact_id, contact_channel_id, status_id, inbox_id, last_message, last_message_at, subject, reference_number)
 VALUES(
+   $10,
    $1, 
    $2, 
    (SELECT id FROM status_id), 
@@ -585,3 +586,44 @@ WHERE conversation_id IN (
 -- name: delete-stale-drafts
 DELETE FROM conversation_drafts
 WHERE created_at < $1;
+
+-- name: get-messages-by-contact-channel-id
+SELECT
+   m.id,
+   m.created_at,
+   m.updated_at,
+   m.status,
+   m.type, 
+   m.content,
+   m.text_content,
+   m.content_type,
+   m.conversation_id,
+   m.uuid,
+   m.private,
+   m.sender_id,
+   m.sender_type,
+   m.meta,
+   c.uuid as conversation_uuid,
+   COALESCE(
+     (SELECT json_agg(
+       json_build_object(
+         'name', filename,
+         'content_type', content_type, 
+         'uuid', uuid,
+         'size', size,
+         'content_id', content_id,
+         'disposition', disposition
+       ) ORDER BY filename
+     ) FROM media 
+     WHERE model_type = 'messages' AND model_id = m.id),
+   '[]'::json) AS attachments
+FROM conversation_messages m
+JOIN conversations c ON m.conversation_id = c.id
+WHERE c.contact_channel_id = $1 AND c.inbox_id = $2 AND m.private = false
+ORDER BY m.created_at ASC;
+-- name: get-latest-open-conversation-by-contact-id
+SELECT id, uuid
+FROM conversations
+WHERE contact_id = $1 AND inbox_id = $2 AND status_id IN (SELECT id FROM conversation_statuses WHERE name NOT IN ('Resolved', 'Closed'))
+ORDER BY last_message_at DESC
+LIMIT 1;

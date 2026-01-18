@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HarborDesk Widget Test</title>
+    <style>
+        :root {
+            --primary-color: #000000;
+            --primary-hover: #1c1e21;
+            --bg-color: #f0f2f5;
+            --text-color: #ffffff;
+            --shadow: 0 12px 28px 0 rgba(0, 0, 0, 0.4), 0 2px 4px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+
+        .welcome-text {
+            text-align: center;
+            color: #65676b;
+        }
+
+        /* Widget Container */
+        #libredesk-widget {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+        }
+
+        /* Launcher Button */
+        .widget-launcher {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background-color: var(--primary-color);
+            box-shadow: var(--shadow);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .widget-launcher:hover {
+            transform: scale(1.1);
+        }
+
+        .widget-launcher svg {
+            fill: white;
+            width: 30px;
+            height: 30px;
+        }
+
+        /* Chat Window */
+        .chat-window {
+            width: 350px;
+            height: 500px;
+            background: #1c1e21;
+            border-radius: 16px;
+            box-shadow: var(--shadow);
+            margin-bottom: 20px;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            animation: slideIn 0.3s ease-out;
+            color: white;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .chat-header {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-header h3 {
+            margin: 0;
+            font-size: 1.1rem;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+
+        .chat-body {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            background-color: #000000;
+        }
+
+        .setup-form {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .messages-container {
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .form-group label {
+            font-size: 0.8rem;
+            color: #b0b3b8;
+            font-weight: 600;
+        }
+
+        input,
+        textarea {
+            padding: 10px;
+            border: 1px solid #3e4042;
+            background-color: #242526;
+            color: white;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input:focus,
+        textarea:focus {
+            border-color: var(--primary-color);
+        }
+
+        .send-btn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .send-btn:hover {
+            background-color: var(--primary-hover);
+        }
+
+        .send-btn:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+
+        /* Message Bubbles */
+        .message-bubble {
+            max-width: 80%;
+            padding: 10px 14px;
+            border-radius: 18px;
+            font-size: 0.9rem;
+            line-height: 1.4;
+            word-wrap: break-word;
+        }
+
+        .message-bubble.user {
+            align-self: flex-end;
+            background-color: var(--primary-color);
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message-bubble.bot {
+            align-self: flex-start;
+            background-color: #3e4042;
+            color: white;
+            border-bottom-left-radius: 4px;
+        }
+
+        .chat-footer {
+            padding: 15px;
+            border-top: 1px solid #3e4042;
+            display: none;
+            gap: 10px;
+            background-color: #1c1e21;
+        }
+
+        .chat-footer input {
+            flex: 1;
+        }
+
+        .status-msg {
+            font-size: 0.85rem;
+            text-align: center;
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="welcome-text">
+        <h1>Welcome to Your Website</h1>
+        <p>Look at the bottom right corner to test the chat widget.</p>
+    </div>
+
+    <div id="libredesk-widget">
+        <div class="chat-window" id="chatWindow">
+            <div class="chat-header">
+                <h3>Support Chat</h3>
+                <button class="close-btn" onclick="toggleWidget()">&times;</button>
+            </div>
+
+            <div class="chat-body" id="chatBody">
+                <!-- Setup Form -->
+                <div id="setupForm" class="setup-form">
+                    <div class="form-group">
+                        <label>First Name</label>
+                        <input type="text" id="firstName" value="John">
+                    </div>
+                    <div class="form-group">
+                        <label>Last Name</label>
+                        <input type="text" id="lastName" value="Doe">
+                    </div>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="email" value="customer@example.com">
+                    </div>
+                    <div class="form-group">
+                        <label>Message</label>
+                        <textarea id="initialMessage" rows="4">Hello! I'm testing the message bubbles.</textarea>
+                    </div>
+                    <button class="send-btn" id="initialSendBtn" onclick="handleInitialSend()">Start Chat</button>
+                    <div id="statusMsg" class="status-msg"></div>
+                </div>
+
+                <!-- Messages Container -->
+                <div id="messagesContainer" class="messages-container"></div>
+            </div>
+
+            <!-- Chat Footer (Hidden by default) -->
+            <div id="chatFooter" class="chat-footer">
+                <input type="text" id="chatInput" placeholder="Type a message..."
+                    onkeypress="if(event.key==='Enter') sendChatMessage()">
+                <button class="send-btn" style="padding: 8px 15px;" onclick="sendChatMessage()">Send</button>
+            </div>
+        </div>
+
+        <div class="widget-launcher" onclick="toggleWidget()">
+            <svg viewBox="0 0 24 24">
+                <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z" />
+            </svg>
+        </div>
+    </div>
+
+    <script>
+        const WIDGET_CONFIG = {
+            inboxId: 3,
+            webhookUrl: 'http://localhost:9000/api/v1/widget/webhook/3',
+            webhookSecret: 'cc8eac233c11c48b9c8733c79e8054f7'
+        };
+
+        let isChatActive = false;
+        let contactId = localStorage.getItem('libredesk_contact_id');
+
+        // On load, if we have a contactId, try to fetch history
+        window.onload = async () => {
+            if (contactId) {
+                await loadHistory();
+            }
+        };
+
+        async function loadHistory() {
+            try {
+                const response = await fetch(`${WIDGET_CONFIG.webhookUrl}?contact_id=${contactId}`, {
+                    method: 'GET',
+                    mode: 'cors'
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    if (result.messages && result.messages.length > 0) {
+                        displayChatMode();
+                        result.messages.forEach(m => {
+                            appendMessage(m.content, m.type === 'incoming' ? 'user' : 'bot');
+                        });
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading history:', error);
+            }
+        }
+
+        function displayChatMode() {
+            document.getElementById('setupForm').style.display = 'none';
+            document.getElementById('messagesContainer').style.display = 'flex';
+            document.getElementById('chatFooter').style.display = 'flex';
+            isChatActive = true;
+        }
+
+        function toggleWidget() {
+            const chatWindow = document.getElementById('chatWindow');
+            const isVisible = chatWindow.style.display === 'flex';
+            chatWindow.style.display = isVisible ? 'none' : 'flex';
+
+            if (!isVisible && isChatActive) {
+                const body = document.getElementById('chatBody');
+                body.scrollTop = body.scrollHeight;
+            }
+        }
+
+        async function handleInitialSend() {
+            const msg = document.getElementById('initialMessage').value;
+            const customer = {
+                email: document.getElementById('email').value,
+                first_name: document.getElementById('firstName').value,
+                last_name: document.getElementById('lastName').value
+            };
+
+            const success = await callWidgetAPI(msg, customer);
+            if (success) {
+                displayChatMode();
+                appendMessage(msg, 'user');
+                // The bot message is now only if history is empty or as a placeholder
+                // In a real system, the bot/agent reply would come via websocket or refresh
+                if (document.getElementById('messagesContainer').children.length === 1) {
+                    appendMessage('How can we help you today?', 'bot');
+                }
+            }
+        }
+
+        async function sendChatMessage() {
+            const input = document.getElementById('chatInput');
+            const msg = input.value.trim();
+            if (!msg) return;
+
+            // Reuse customer info if possible, but backend needs it for identifying if no session cookie
+            // For this test, we just send it again or use placeholders
+            const customer = {
+                email: document.getElementById('email').value || 'placeholder@example.com',
+                first_name: document.getElementById('firstName').value || 'User',
+                last_name: document.getElementById('lastName').value || ''
+            };
+
+            input.value = '';
+            appendMessage(msg, 'user');
+
+            const success = await callWidgetAPI(msg, customer);
+            if (!success) {
+                appendMessage('Sorry, something went wrong. Please try again.', 'bot');
+            }
+        }
+
+        function appendMessage(text, sender) {
+            const container = document.getElementById('messagesContainer');
+            const div = document.createElement('div');
+            div.className = `message-bubble ${sender}`;
+            div.innerText = text;
+            container.appendChild(div);
+
+            const body = document.getElementById('chatBody');
+            body.scrollTop = body.scrollHeight;
+        }
+
+        async function callWidgetAPI(message, customer) {
+            const statusMsg = document.getElementById('statusMsg');
+            if (!isChatActive) {
+                statusMsg.style.display = 'block';
+                statusMsg.innerText = 'Sending...';
+                statusMsg.style.color = '#65676b';
+            }
+
+            const payload = { message, customer };
+            const payloadString = JSON.stringify(payload);
+            const signature = await generateHMAC(payloadString, WIDGET_CONFIG.webhookSecret);
+
+            try {
+                const response = await fetch(WIDGET_CONFIG.webhookUrl, {
+                    method: 'POST',
+                    mode: 'cors',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Widget-Signature': `sha256=${signature}`
+                    },
+                    body: payloadString
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    if (result.contact_id) {
+                        contactId = result.contact_id;
+                        localStorage.setItem('libredesk_contact_id', contactId);
+                    }
+
+                    if (!isChatActive) {
+                        statusMsg.innerText = 'Connected!';
+                        statusMsg.style.color = 'green';
+                    }
+                    return true;
+                } else {
+                    const result = await response.json();
+                    if (!isChatActive) {
+                        statusMsg.innerText = 'Error: ' + (result.message || 'Server error');
+                        statusMsg.style.color = 'red';
+                    }
+                    return false;
+                }
+            } catch (error) {
+                console.error('Widget Error:', error);
+                if (!isChatActive) {
+                    statusMsg.innerText = 'Connection error. Is the server running?';
+                    statusMsg.style.color = 'red';
+                }
+                return false;
+            }
+        }
+
+        async function generateHMAC(message, secret) {
+            const encoder = new TextEncoder();
+            const keyData = encoder.encode(secret);
+            const messageData = encoder.encode(message);
+
+            const cryptoKey = await crypto.subtle.importKey(
+                'raw', keyData, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+            );
+
+            const signature = await crypto.subtle.sign('HMAC', cryptoKey, messageData);
+            return Array.from(new Uint8Array(signature))
+                .map(b => b.toString(16).padStart(2, '0'))
+                .join('');
+        }
+    </script>
+
+</body>
+
+</html>

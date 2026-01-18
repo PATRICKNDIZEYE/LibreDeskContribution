@@ -10,6 +10,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/envelope"
 	"github.com/abhinavxd/libredesk/internal/macro/models"
 	"github.com/valyala/fasthttp"
+	"github.com/volatiletech/null/v9"
 	"github.com/zerodha/fastglue"
 )
 
@@ -26,7 +27,8 @@ func handleGetMacros(r *fastglue.Request) error {
 			return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.Ts("globals.messages.errorParsing", "name", "{globals.terms.macroAction}"), nil, envelope.GeneralError)
 		}
 		// Set display values for actions as the value field can contain DB IDs
-		if err := setDisplayValues(app, actions); err != nil {
+		orgID := getOrganizationID(r)
+		if err := setDisplayValues(app, actions, orgID); err != nil {
 			app.lo.Warn("error setting display values", "error", err)
 		}
 		if macros[i].Actions, err = json.Marshal(actions); err != nil {
@@ -56,7 +58,8 @@ func handleGetMacro(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.Ts("globals.messages.errorParsing", "name", "{globals.terms.macroAction}"), nil, envelope.GeneralError)
 	}
 	// Set display values for actions as the value field can contain DB IDs
-	if err := setDisplayValues(app, actions); err != nil {
+	orgID := getOrganizationID(r)
+	if err := setDisplayValues(app, actions, orgID); err != nil {
 		app.lo.Warn("error setting display values", "error", err)
 	}
 	if macro.Actions, err = json.Marshal(actions); err != nil {
@@ -140,7 +143,8 @@ func handleApplyMacro(r *fastglue.Request) error {
 		id, _            = strconv.Atoi(r.RequestCtx.UserValue("id").(string))
 		incomingActions  = []autoModels.RuleAction{}
 	)
-	user, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	user, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -223,7 +227,7 @@ func hasActionPermission(action string, userPerms []string) bool {
 }
 
 // setDisplayValues sets display values for actions.
-func setDisplayValues(app *App, actions []autoModels.RuleAction) error {
+func setDisplayValues(app *App, actions []autoModels.RuleAction, orgID int) error {
 	getters := map[string]func(int) (string, error){
 		autoModels.ActionAssignTeam: func(id int) (string, error) {
 			t, err := app.team.Get(id)
@@ -234,7 +238,7 @@ func setDisplayValues(app *App, actions []autoModels.RuleAction) error {
 			return t.Name, nil
 		},
 		autoModels.ActionAssignUser: func(id int) (string, error) {
-			u, err := app.user.GetAgent(id, "")
+			u, err := app.user.GetAgent(id, "", null.IntFrom(orgID))
 			if err != nil {
 				app.lo.Warn("user not found for macro action", "user_id", id)
 				return "", err

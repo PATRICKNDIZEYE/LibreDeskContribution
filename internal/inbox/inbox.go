@@ -18,11 +18,13 @@ import (
 	umodels "github.com/abhinavxd/libredesk/internal/user/models"
 	"github.com/jmoiron/sqlx"
 	"github.com/knadh/go-i18n"
+	"github.com/volatiletech/null/v9"
 	"github.com/zerodha/logf"
 )
 
 const (
 	ChannelEmail = "email"
+	ChannelWidget = "widget"
 )
 
 var (
@@ -69,7 +71,7 @@ type MessageStore interface {
 
 // UserStore defines methods for fetching user information.
 type UserStore interface {
-	GetContact(id int, email string) (umodels.User, error)
+	GetContact(id int, email string, organizationID null.Int) (umodels.User, error)
 }
 
 // Opts contains the options for initializing the inbox manager.
@@ -193,7 +195,7 @@ func (m *Manager) GetAll() ([]imodels.Inbox, error) {
 }
 
 // Create creates an inbox in the DB.
-func (m *Manager) Create(inbox imodels.Inbox) (imodels.Inbox, error) {
+func (m *Manager) Create(inbox imodels.Inbox, organizationID int) (imodels.Inbox, error) {
 	// Encrypt sensitive fields before saving
 	encryptedConfig, err := m.encryptInboxConfig(inbox.Config)
 	if err != nil {
@@ -201,8 +203,13 @@ func (m *Manager) Create(inbox imodels.Inbox) (imodels.Inbox, error) {
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.Ts("globals.messages.errorCreating", "name", "{globals.terms.inbox}"), nil)
 	}
 
+	enabled := inbox.Enabled
+	if !inbox.Enabled && inbox.ID == 0 { // New inbox defaults to enabled unless explicitly set
+		enabled = true
+	}
+
 	var createdInbox imodels.Inbox
-	if err := m.queries.InsertInbox.Get(&createdInbox, inbox.Channel, encryptedConfig, inbox.Name, inbox.From, inbox.CSATEnabled); err != nil {
+	if err := m.queries.InsertInbox.Get(&createdInbox, organizationID, inbox.Channel, encryptedConfig, inbox.Name, inbox.From, inbox.CSATEnabled, enabled); err != nil {
 		m.lo.Error("error creating inbox", "error", err)
 		return imodels.Inbox{}, envelope.NewError(envelope.GeneralError, m.i18n.Ts("globals.messages.errorCreating", "name", "{globals.terms.inbox}"), nil)
 	}

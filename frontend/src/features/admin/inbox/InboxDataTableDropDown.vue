@@ -7,17 +7,20 @@
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent>
+      <DropdownMenuItem @click="viewInbox(props.inbox.id)">{{
+        $t('globals.terms.view')
+      }}</DropdownMenuItem>
       <DropdownMenuItem @click="editInbox(props.inbox.id)">{{
         $t('globals.messages.edit')
-      }}</DropdownMenuItem>
-      <DropdownMenuItem @click="() => (alertOpen = true)">{{
-        $t('globals.messages.delete')
       }}</DropdownMenuItem>
       <DropdownMenuItem @click="toggleInbox(props.inbox.id)" v-if="props.inbox.enabled">
         {{ $t('globals.messages.disable') }}
       </DropdownMenuItem>
       <DropdownMenuItem @click="toggleInbox(props.inbox.id)" v-else>{{
         $t('globals.messages.enable')
+      }}</DropdownMenuItem>
+      <DropdownMenuItem @click="() => (alertOpen = true)">{{
+        $t('globals.messages.delete')
       }}</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>
@@ -69,7 +72,11 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['editInbox', 'deleteInbox', 'toggleInbox'])
+const emit = defineEmits(['viewInbox', 'editInbox', 'deleteInbox', 'toggleInbox'])
+
+function viewInbox(id) {
+  emit('viewInbox', id)
+}
 
 function editInbox(id) {
   emit('editInbox', id)

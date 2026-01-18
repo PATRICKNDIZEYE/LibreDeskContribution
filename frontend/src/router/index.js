@@ -1,9 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useUserStore } from '@/stores/user'
 import App from '@/App.vue'
 import OuterApp from '@/OuterApp.vue'
 import InboxLayout from '@/layouts/inbox/InboxLayout.vue'
 import AccountLayout from '@/layouts/account/AccountLayout.vue'
 import AdminLayout from '@/layouts/admin/AdminLayout.vue'
+import SuperAdminLayout from '@/layouts/superadmin/SuperAdminLayout.vue'
 import { useAppSettingsStore } from '@/stores/appSettings'
 
 const routes = [
@@ -230,9 +232,23 @@ const routes = [
                 name: 'edit-sla',
                 component: () => import('@/views/admin/sla/CreateEditSLA.vue'),
                 meta: { title: 'Edit SLA' }
-              }
-            ]
-          },
+          }
+        ]
+      },
+      {
+        path: '/superadmin',
+        name: 'superadmin',
+        component: SuperAdminLayout,
+        meta: { title: 'Superadmin' },
+        children: [
+          {
+            path: 'organizations',
+            name: 'superadmin-organizations',
+            component: () => import('@/views/admin/organizations/Organizations.vue'),
+            meta: { title: 'Organizations' }
+          }
+        ]
+      },
           {
             path: 'inboxes',
             component: () => import('@/views/admin/inbox/InboxView.vue'),
@@ -255,6 +271,13 @@ const routes = [
                 name: 'edit-inbox',
                 component: () => import('@/views/admin/inbox/EditInbox.vue'),
                 meta: { title: 'Edit Inbox' }
+              },
+              {
+                path: ':id',
+                props: true,
+                name: 'view-inbox',
+                component: () => import('@/views/admin/inbox/ViewInbox.vue'),
+                meta: { title: 'View Inbox' }
               }
             ]
           },
@@ -531,9 +554,13 @@ const router = createRouter({
 router.beforeEach((to, from, next) => {
   // Make page title with the route name and site name
   const appSettingsStore = useAppSettingsStore()
-  const siteName = appSettingsStore.settings?.['app.site_name'] || 'Libredesk'
+  const siteName = appSettingsStore.settings?.['app.site_name'] || 'HarborDesk'
   const pageTitle = to.meta?.title || ''
   document.title = `${pageTitle} - ${siteName}`
+  const userStore = useUserStore()
+  if (userStore.hasRole('SuperAdmin') && !to.path.startsWith('/superadmin')) {
+    return next('/superadmin/organizations')
+  }
   next()
 })
 

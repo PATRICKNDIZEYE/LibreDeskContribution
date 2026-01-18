@@ -35,12 +35,11 @@ func V0_5_0(db *sqlx.DB, fs stuffbin.FileSystem, ko *koanf.Koanf) error {
 	}
 
 	_, err = db.Exec(`
-		INSERT INTO settings (key, value)
-		VALUES 
-			('notification.email.tls_type', '"starttls"'::jsonb),
-			('notification.email.tls_skip_verify', 'false'::jsonb),
-			('notification.email.hello_hostname', '""'::jsonb)
-		ON CONFLICT (key) DO NOTHING;
+		INSERT INTO settings (organization_id, key, value)
+		SELECT id, 'notification.email.tls_type', '"starttls"'::jsonb FROM organizations WHERE slug = 'default'
+		UNION ALL SELECT id, 'notification.email.tls_skip_verify', 'false'::jsonb FROM organizations WHERE slug = 'default'
+		UNION ALL SELECT id, 'notification.email.hello_hostname', '""'::jsonb FROM organizations WHERE slug = 'default'
+		ON CONFLICT (organization_id, key) DO NOTHING;
 	`)
 	if err != nil {
 		return err
@@ -184,7 +183,7 @@ func V0_5_0(db *sqlx.DB, fs stuffbin.FileSystem, ko *koanf.Koanf) error {
 
 					<p>
 					Best regards,<br>
-					Libredesk
+					HarborDesk
 					</p>
 
 					',
@@ -225,7 +224,7 @@ func V0_5_0(db *sqlx.DB, fs stuffbin.FileSystem, ko *koanf.Koanf) error {
 
 					<p>
 					Best regards,<br>
-					Libredesk
+					HarborDesk
 					</p>
 
 					',

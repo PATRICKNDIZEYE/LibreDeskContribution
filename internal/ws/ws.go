@@ -6,6 +6,7 @@ import (
 
 	"github.com/abhinavxd/libredesk/internal/ws/models"
 	"github.com/fasthttp/websocket"
+	"github.com/volatiletech/null/v9"
 )
 
 // Hub maintains the set of registered websockets clients.
@@ -18,7 +19,7 @@ type Hub struct {
 }
 
 type userStore interface {
-	UpdateLastActive(userID int) error
+	UpdateLastActive(userID int, organizationID null.Int) error
 }
 
 // NewHub creates a new websocket hub.

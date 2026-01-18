@@ -89,6 +89,9 @@ const (
 
 	// Activity log
 	PermActivityLogsManage = "activity_logs:manage"
+
+	// Organizations
+	PermOrganizationsManage = "organizations:manage"
 )
 
 var validPermissions = map[string]struct{}{
@@ -134,6 +137,7 @@ var validPermissions = map[string]struct{}{
 	PermContactNotesWrite:               {},
 	PermContactNotesDelete:              {},
 	PermActivityLogsManage:              {},
+	PermOrganizationsManage:             {},
 	PermWebhooksManage:                  {},
 }
 

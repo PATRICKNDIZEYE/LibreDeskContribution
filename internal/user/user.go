@@ -105,9 +105,9 @@ func New(i18n *i18n.I18n, opts Opts) (*Manager, error) {
 }
 
 // VerifyPassword authenticates an user by email and password, returning the user if successful.
-func (u *Manager) VerifyPassword(email string, password []byte) (models.User, error) {
+func (u *Manager) VerifyPassword(email string, password []byte, organizationID null.Int) (models.User, error) {
 	var user models.User
-	if err := u.q.GetUser.Get(&user, 0, email, models.UserTypeAgent); err != nil {
+	if err := u.q.GetUser.Get(&user, 0, email, models.UserTypeAgent, organizationID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return user, envelope.NewError(envelope.InputError, u.i18n.T("user.invalidEmailPassword"), nil)
 		}
@@ -121,8 +121,8 @@ func (u *Manager) VerifyPassword(email string, password []byte) (models.User, er
 }
 
 // GetAllUsers returns a list of all users.
-func (u *Manager) GetAllUsers(page, pageSize int, userType, order, orderBy string, filtersJSON string) ([]models.UserCompact, error) {
-	query, qArgs, err := u.makeUserListQuery(page, pageSize, userType, order, orderBy, filtersJSON)
+func (u *Manager) GetAllUsers(page, pageSize int, userType, order, orderBy string, filtersJSON string, organizationID null.Int) ([]models.UserCompact, error) {
+	query, qArgs, err := u.makeUserListQuery(page, pageSize, userType, order, orderBy, filtersJSON, organizationID)
 	if err != nil {
 		u.lo.Error("error creating user list query", "error", err)
 		return nil, envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.user}"), nil)
@@ -149,9 +149,9 @@ func (u *Manager) GetAllUsers(page, pageSize int, userType, order, orderBy strin
 }
 
 // Get retrieves an user by ID or email.
-func (u *Manager) Get(id int, email, type_ string) (models.User, error) {
+func (u *Manager) Get(id int, email, type_ string, organizationID null.Int) (models.User, error) {
 	var user models.User
-	if err := u.q.GetUser.Get(&user, id, email, type_); err != nil {
+	if err := u.q.GetUser.Get(&user, id, email, type_, organizationID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return user, envelope.NewError(envelope.NotFoundError, u.i18n.Ts("globals.messages.notFound", "name", "{globals.terms.user}"), nil)
 		}
@@ -163,12 +163,12 @@ func (u *Manager) Get(id int, email, type_ string) (models.User, error) {
 
 // GetSystemUser retrieves the system user.
 func (u *Manager) GetSystemUser() (models.User, error) {
-	return u.Get(0, models.SystemUserEmail, models.UserTypeAgent)
+	return u.Get(0, models.SystemUserEmail, models.UserTypeAgent, null.Int{})
 }
 
 // UpdateAvatar updates the user avatar.
-func (u *Manager) UpdateAvatar(id int, path string) error {
-	if _, err := u.q.UpdateAvatar.Exec(id, null.NewString(path, path != "")); err != nil {
+func (u *Manager) UpdateAvatar(id int, path string, organizationID null.Int) error {
+	if _, err := u.q.UpdateAvatar.Exec(id, null.NewString(path, path != ""), organizationID); err != nil {
 		u.lo.Error("error updating user avatar", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.user}"), nil)
 	}
@@ -176,8 +176,8 @@ func (u *Manager) UpdateAvatar(id int, path string) error {
 }
 
 // UpdateLastLoginAt updates the last login timestamp of an user.
-func (u *Manager) UpdateLastLoginAt(id int) error {
-	if _, err := u.q.UpdateLastLoginAt.Exec(id); err != nil {
+func (u *Manager) UpdateLastLoginAt(id int, organizationID null.Int) error {
+	if _, err := u.q.UpdateLastLoginAt.Exec(id, organizationID); err != nil {
 		u.lo.Error("error updating user last login at", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.user}"), nil)
 	}
@@ -185,14 +185,14 @@ func (u *Manager) UpdateLastLoginAt(id int) error {
 }
 
 // SetResetPasswordToken sets a reset password token for an user and returns the token.
-func (u *Manager) SetResetPasswordToken(id int) (string, error) {
+func (u *Manager) SetResetPasswordToken(id int, organizationID null.Int) (string, error) {
 	// TODO: column `reset_password_token`, does not have a UNIQUE constraint. Add it in a future migration.
 	token, err := stringutil.RandomAlphanumeric(32)
 	if err != nil {
 		u.lo.Error("error generating reset password token", "error", err)
 		return "", envelope.NewError(envelope.GeneralError, u.i18n.T("user.errorGeneratingPasswordToken"), nil)
 	}
-	if _, err := u.q.SetResetPasswordToken.Exec(id, token); err != nil {
+	if _, err := u.q.SetResetPasswordToken.Exec(id, token, organizationID); err != nil {
 		u.lo.Error("error setting reset password token", "error", err)
 		return "", envelope.NewError(envelope.GeneralError, u.i18n.T("user.errorGeneratingPasswordToken"), nil)
 	}
@@ -200,7 +200,7 @@ func (u *Manager) SetResetPasswordToken(id int) (string, error) {
 }
 
 // ResetPassword sets a password for a given user's reset password token.
-func (u *Manager) ResetPassword(token, password string) error {
+func (u *Manager) ResetPassword(token, password string, organizationID null.Int) error {
 	if !IsStrongPassword(password) {
 		return envelope.NewError(envelope.InputError, "Password is not strong enough, "+PasswordHint, nil)
 	}
@@ -210,7 +210,7 @@ func (u *Manager) ResetPassword(token, password string) error {
 		u.lo.Error("error generating bcrypt password", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.password}"), nil)
 	}
-	rows, err := u.q.SetPassword.Exec(passwordHash, token)
+	rows, err := u.q.SetPassword.Exec(passwordHash, token, organizationID)
 	if err != nil {
 		u.lo.Error("error setting new password", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.password}"), nil)
@@ -222,8 +222,8 @@ func (u *Manager) ResetPassword(token, password string) error {
 }
 
 // UpdateAvailability updates the availability status of an user.
-func (u *Manager) UpdateAvailability(id int, status string) error {
-	if _, err := u.q.UpdateAvailability.Exec(id, status); err != nil {
+func (u *Manager) UpdateAvailability(id int, status string, organizationID null.Int) error {
+	if _, err := u.q.UpdateAvailability.Exec(id, status, organizationID); err != nil {
 		u.lo.Error("error updating user availability", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.user}"), nil)
 	}
@@ -231,8 +231,8 @@ func (u *Manager) UpdateAvailability(id int, status string) error {
 }
 
 // UpdateLastActive updates the last active timestamp of an user.
-func (u *Manager) UpdateLastActive(id int) error {
-	if _, err := u.q.UpdateLastActiveAt.Exec(id); err != nil {
+func (u *Manager) UpdateLastActive(id int, organizationID null.Int) error {
+	if _, err := u.q.UpdateLastActiveAt.Exec(id, organizationID); err != nil {
 		u.lo.Error("error updating user last active at", "error", err)
 		return fmt.Errorf("updating user last active at: %w", err)
 	}
@@ -240,7 +240,7 @@ func (u *Manager) UpdateLastActive(id int) error {
 }
 
 // UpdateCustomAttributes updates the custom attributes of an user.
-func (u *Manager) UpdateCustomAttributes(id int, customAttributes map[string]any) error {
+func (u *Manager) UpdateCustomAttributes(id int, customAttributes map[string]any, organizationID null.Int) error {
 	// Convert custom attributes to JSON.
 	jsonb, err := json.Marshal(customAttributes)
 	if err != nil {
@@ -248,7 +248,7 @@ func (u *Manager) UpdateCustomAttributes(id int, customAttributes map[string]any
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.user}"), nil)
 	}
 	// Update custom attributes in the database.
-	if _, err := u.q.UpdateCustomAttributes.Exec(id, jsonb); err != nil {
+	if _, err := u.q.UpdateCustomAttributes.Exec(id, jsonb, organizationID); err != nil {
 		u.lo.Error("error updating user custom attributes", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.user}"), nil)
 
@@ -257,8 +257,8 @@ func (u *Manager) UpdateCustomAttributes(id int, customAttributes map[string]any
 }
 
 // ToggleEnabled toggles the enabled status of an user.
-func (u *Manager) ToggleEnabled(id int, typ string, enabled bool) error {
-	if _, err := u.q.ToggleEnable.Exec(id, typ, enabled); err != nil {
+func (u *Manager) ToggleEnabled(id int, typ string, enabled bool, organizationID null.Int) error {
+	if _, err := u.q.ToggleEnable.Exec(id, typ, enabled, organizationID); err != nil {
 		u.lo.Error("error toggling user enabled status", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorUpdating", "name", "{globals.terms.user}"), nil)
 	}
@@ -289,7 +289,7 @@ func (u *Manager) GenerateAPIKey(userID int) (string, string, error) {
 	}
 
 	// Update user with API key.
-	if _, err := u.q.SetAPIKey.Exec(userID, apiKey, string(secretHash)); err != nil {
+	if _, err := u.q.SetAPIKey.Exec(userID, apiKey, string(secretHash), null.Int{}); err != nil {
 		u.lo.Error("error saving API key", "error", err, "user_id", userID)
 		return "", "", envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorGenerating", "name", "{globals.terms.apiKey}"), nil)
 	}
@@ -315,7 +315,8 @@ func (u *Manager) ValidateAPIKey(apiKey, apiSecret string) (models.User, error) 
 	}
 
 	// Update last used timestamp.
-	if _, err := u.q.UpdateAPIKeyLastUsed.Exec(user.ID); err != nil {
+	// Note: organization_id is NULL here since we don't know it from API key, but the query allows NULL
+	if _, err := u.q.UpdateAPIKeyLastUsed.Exec(user.ID, null.Int{}); err != nil {
 		u.lo.Error("failed to update API key last used timestamp", "error", err, "user_id", user.ID)
 	}
 
@@ -323,8 +324,8 @@ func (u *Manager) ValidateAPIKey(apiKey, apiSecret string) (models.User, error) 
 }
 
 // RevokeAPIKey deactivates the API key for a user
-func (u *Manager) RevokeAPIKey(userID int) error {
-	if _, err := u.q.RevokeAPIKey.Exec(userID); err != nil {
+func (u *Manager) RevokeAPIKey(userID int, organizationID null.Int) error {
+	if _, err := u.q.RevokeAPIKey.Exec(userID, organizationID); err != nil {
 		u.lo.Error("error revoking API key", "error", err, "user_id", userID)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorRevoking", "name", "{globals.terms.apiKey}"), nil)
 	}
@@ -434,9 +435,9 @@ func updateSystemUserPassword(db *sqlx.DB, hashedPassword []byte) error {
 }
 
 // makeUserListQuery generates a query to fetch users based on the provided filters.
-func (u *Manager) makeUserListQuery(page, pageSize int, typ, order, orderBy, filtersJSON string) (string, []interface{}, error) {
+func (u *Manager) makeUserListQuery(page, pageSize int, typ, order, orderBy, filtersJSON string, organizationID null.Int) (string, []interface{}, error) {
 	var qArgs []any
-	qArgs = append(qArgs, pq.Array([]string{typ}))
+	qArgs = append(qArgs, pq.Array([]string{typ}), organizationID)
 	return dbutil.BuildPaginatedQuery(u.q.GetUsersCompact, qArgs, dbutil.PaginationOptions{
 		Order:    order,
 		OrderBy:  orderBy,

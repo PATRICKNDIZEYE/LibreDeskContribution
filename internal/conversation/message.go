@@ -230,7 +230,7 @@ func (m *Manager) RenderMessageInTemplate(channel string, message *models.Messag
 			return fmt.Errorf("fetching conversation: %w", err)
 		}
 
-		sender, err := m.userStore.GetAgent(message.SenderID, "")
+		sender, err := m.userStore.GetAgent(message.SenderID, "", null.Int{})
 		if err != nil {
 			m.lo.Error("error fetching message sender user", "sender_id", message.SenderID, "error", err)
 			return fmt.Errorf("fetching message sender user: %w", err)
@@ -278,6 +278,9 @@ func (m *Manager) RenderMessageInTemplate(channel string, message *models.Messag
 			m.lo.Error("could not render email content using template", "id", message.ID, "error", err)
 			return fmt.Errorf("could not render email content using template: %w", err)
 		}
+	case inbox.ChannelWidget:
+		// For widget, we don't need a heavy template for now, just return as is.
+		return nil
 	default:
 		m.lo.Warn("unknown message channel", "channel", channel)
 		return fmt.Errorf("unknown message channel: %s", channel)
@@ -405,11 +408,28 @@ func (m *Manager) QueueReply(media []mmodels.Media, inboxID, senderID int, conve
 	cc = stringutil.RemoveEmpty(cc)
 	bcc = stringutil.RemoveEmpty(bcc)
 
-	if len(to) == 0 {
-		return message, envelope.NewError(envelope.GeneralError, m.i18n.Ts("globals.messages.empty", "name", "`to`"), nil)
+	// Generate unique source ID i.e. message-id for email.
+	inbox, err := m.inboxStore.GetDBRecord(inboxID)
+	if err != nil {
+		return message, err
 	}
-	meta["to"] = to
 
+	if inbox.Channel == "email" && len(to) == 0 {
+		conversation, err := m.GetConversation(0, conversationUUID, "")
+		if err != nil {
+			m.lo.Error("error fetching conversation for empty to", "uuid", conversationUUID, "error", err)
+			return message, envelope.NewError(envelope.InputError, m.i18n.Ts("globals.messages.empty", "name", "`to`"), nil)
+		}
+		if conversation.Contact.Email.String != "" {
+			to = []string{conversation.Contact.Email.String}
+		} else {
+			return message, envelope.NewError(envelope.InputError, m.i18n.Ts("globals.messages.empty", "name", "`to`"), nil)
+		}
+	}
+
+	if len(to) > 0 {
+		meta["to"] = to
+	}
 	if len(cc) > 0 {
 		meta["cc"] = cc
 	}
@@ -422,15 +442,16 @@ func (m *Manager) QueueReply(media []mmodels.Media, inboxID, senderID int, conve
 		return message, envelope.NewError(envelope.GeneralError, m.i18n.Ts("globals.messages.errorMarshalling", "name", "{globals.terms.meta}"), nil)
 	}
 
-	// Generate unique source ID i.e. message-id for email.
-	inbox, err := m.inboxStore.GetDBRecord(inboxID)
-	if err != nil {
-		return message, err
-	}
-	sourceID, err := stringutil.GenerateEmailMessageID(conversationUUID, inbox.From)
-	if err != nil {
-		m.lo.Error("error generating source message id", "error", err)
-		return message, envelope.NewError(envelope.GeneralError, m.i18n.T("conversation.errorGeneratingMessageID"), nil)
+	var sourceID string
+	if inbox.Channel == "email" {
+		sourceID, err = stringutil.GenerateEmailMessageID(conversationUUID, inbox.From)
+		if err != nil {
+			m.lo.Error("error generating source message id", "error", err)
+			return message, envelope.NewError(envelope.GeneralError, m.i18n.T("conversation.errorGeneratingMessageID"), nil)
+		}
+	} else {
+		// For other channels, generate a simple unique ID
+		sourceID = fmt.Sprintf("%s-%d", conversationUUID, time.Now().UnixNano())
 	}
 
 	// Insert Message.
@@ -524,7 +545,7 @@ func (m *Manager) RecordAssigneeUserChange(conversationUUID string, assigneeID i
 	}
 
 	// Assignment to another user.
-	assignee, err := m.userStore.GetAgent(assigneeID, "")
+	assignee, err := m.userStore.GetAgent(assigneeID, "", null.Int{})
 	if err != nil {
 		return err
 	}
@@ -673,7 +694,7 @@ func (m *Manager) processIncomingMessage(in models.IncomingMessage) error {
 				"conversation_contact", conversation.Contact.Email.String,
 				"message_contact", in.Contact.Email.String)
 		}
-		
+
 	}
 
 	// Try to match conversation by reference number in subject (e.g., "RE: Test - #392").
@@ -700,7 +721,7 @@ func (m *Manager) processIncomingMessage(in models.IncomingMessage) error {
 
 	// If conversation not matched via reference number, find conversation using references and in-reply-to headers else create a new one.
 	if in.Message.ConversationID == 0 {
-		isNewConversation, err = m.findOrCreateConversation(&in.Message, in.InboxID, in.Contact.ContactChannelID, in.Contact.ID)
+		isNewConversation, err = m.findOrCreateConversation(&in.Message, int(in.Contact.OrganizationID.Int), in.InboxID, in.Contact.ContactChannelID, in.Contact.ID)
 		if err != nil {
 			return err
 		}
@@ -907,7 +928,7 @@ func (m *Manager) uploadMessageAttachments(message *models.Message) error {
 }
 
 // findOrCreateConversation finds or creates a conversation for the given message.
-func (m *Manager) findOrCreateConversation(in *models.Message, inboxID, contactChannelID, contactID int) (bool, error) {
+func (m *Manager) findOrCreateConversation(in *models.Message, organizationID, inboxID, contactChannelID, contactID int) (bool, error) {
 	var (
 		new              bool
 		err              error
@@ -915,7 +936,30 @@ func (m *Manager) findOrCreateConversation(in *models.Message, inboxID, contactC
 		conversationUUID string
 	)
 
-	// Search for existing conversation using the in-reply-to and references.
+	// Fetch inbox to check channel
+	inboxRecord, err := m.inboxStore.GetDBRecord(inboxID)
+	if err != nil {
+		m.lo.Error("error fetching inbox record", "inbox_id", inboxID, "error", err)
+		return new, err
+	}
+
+	// For non-email channels (like widget), try to find an open conversation first
+	if inboxRecord.Channel != "email" {
+		m.lo.Debug("searching for open conversation for non-email channel", "contact_id", contactID, "inbox_id", inboxID)
+		conversationID, conversationUUID, err = m.GetLatestOpenConversationByContactID(contactID, inboxID)
+		if err != nil {
+			return new, err
+		}
+
+		if conversationID != 0 {
+			m.lo.Debug("found existing open conversation", "conversation_id", conversationID)
+			in.ConversationID = conversationID
+			in.ConversationUUID = conversationUUID
+			return false, nil
+		}
+	}
+
+	// Search for existing conversation using the in-reply-to and references (mainly for email)
 	m.lo.Debug("searching conversation using in-reply-to and references", "in_reply_to", in.InReplyTo, "references", in.References)
 
 	sourceIDs := append([]string{in.InReplyTo}, in.References...)
@@ -929,7 +973,14 @@ func (m *Manager) findOrCreateConversation(in *models.Message, inboxID, contactC
 		new = true
 		lastMessage := stringutil.HTML2Text(in.Content)
 		lastMessageAt := time.Now()
-		conversationID, conversationUUID, err = m.CreateConversation(contactID, contactChannelID, inboxID, lastMessage, lastMessageAt, in.Subject, false /**append reference number to subject**/)
+
+		// Set default subject for widget if missing
+		subject := in.Subject
+		if subject == "" && inboxRecord.Channel == "widget" {
+			subject = "Widget Chat"
+		}
+
+		conversationID, conversationUUID, err = m.CreateConversation(organizationID, contactID, contactChannelID, inboxID, lastMessage, lastMessageAt, subject, false /**append reference number to subject**/)
 		if err != nil || conversationID == 0 {
 			return new, err
 		}

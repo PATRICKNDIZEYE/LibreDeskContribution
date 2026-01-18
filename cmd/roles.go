@@ -101,7 +101,7 @@ func handleUpdateRole(r *fastglue.Request) error {
 		app.user.InvalidateAllAgentCache()
 		app.authz.InvalidateAllCache()
 
-		if err := app.activityLog.RolePermissionsChanged(auser.ID, auser.Email, ip, updatedRole.ID, updatedRole.Name, added, removed); err != nil {
+		if err := app.activityLog.RolePermissionsChanged(auser.ID, auser.Email, ip, updatedRole.ID, updatedRole.Name, added, removed, auser.OrganizationID); err != nil {
 			app.lo.Error("error creating activity log", "error", err)
 		}
 	}

@@ -1,5 +1,5 @@
 <template>
-  <div class="mb-1 space-y-0.5 text-xs text-muted-foreground">
+  <div v-if="conversationStore.current.inbox_channel === 'email'" class="mb-1 space-y-0.5 text-xs text-muted-foreground">
     <p v-if="message.meta.from?.length">
       <span class="font-medium text-foreground">From:</span> {{ message.meta.from.join(', ') }}
     </p>
@@ -19,6 +19,10 @@
 </template>
 
 <script setup>
+import { useConversationStore } from '@/stores/conversation'
+
+const conversationStore = useConversationStore()
+
 defineProps({
   message: {
     type: Object,

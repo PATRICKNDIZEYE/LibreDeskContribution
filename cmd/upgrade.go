@@ -38,6 +38,7 @@ var migList = []migFunc{
 	{"v0.7.4", migrations.V0_7_4},
 	{"v0.8.5", migrations.V0_8_5},
 	{"v0.9.1", migrations.V0_9_1},
+	{"v0.10.0", migrations.V0_10_0},
 }
 
 // upgrade upgrades the database to the current version by running SQL migration files
@@ -110,11 +111,12 @@ func getPendingMigrations(db *sqlx.DB) (string, []migFunc, error) {
 
 // getLastMigrationVersion returns the last migration semver recorded in the DB.
 // If there isn't any, `v0.0.0` is returned.
+// Migrations are stored with the default organization (id=1).
 func getLastMigrationVersion(db *sqlx.DB) (string, error) {
 	var v string
 	if err := db.Get(&v, `
 		SELECT COALESCE(
-			(SELECT value->>-1 FROM settings WHERE key='migrations'),
+			(SELECT value->>-1 FROM settings WHERE organization_id=1 AND key='migrations'),
 		'v0.0.0')`); err != nil {
 		if dbutil.IsTableNotExistError(err) {
 			return "v0.0.0", nil
@@ -126,10 +128,11 @@ func getLastMigrationVersion(db *sqlx.DB) (string, error) {
 
 // recordMigrationVersion inserts the given version (of DB migration) into the
 // `migrations` array in the settings table.
+// Migrations are stored with the default organization (id=1).
 func recordMigrationVersion(ver string, db *sqlx.DB) error {
-	_, err := db.Exec(fmt.Sprintf(`INSERT INTO settings (key, value)
-	VALUES('migrations', '["%s"]'::JSONB)
-	ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value`, ver))
+	_, err := db.Exec(fmt.Sprintf(`INSERT INTO settings (organization_id, key, value)
+	VALUES(1, 'migrations', '["%s"]'::JSONB)
+	ON CONFLICT (organization_id, key) DO UPDATE SET value = settings.value || EXCLUDED.value`, ver))
 	return err
 }
 

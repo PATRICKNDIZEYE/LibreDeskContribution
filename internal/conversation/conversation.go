@@ -102,7 +102,7 @@ type teamStore interface {
 }
 
 type userStore interface {
-	GetAgent(int, string) (umodels.User, error)
+	GetAgent(int, string, null.Int) (umodels.User, error)
 	GetSystemUser() (umodels.User, error)
 	CreateContact(user *umodels.User) error
 }
@@ -233,25 +233,27 @@ type queries struct {
 	DeleteStaleDrafts       *sqlx.Stmt `query:"delete-stale-drafts"`
 
 	// Message queries.
-	GetMessage                         *sqlx.Stmt `query:"get-message"`
-	GetMessages                        string     `query:"get-messages"`
-	GetOutgoingPendingMessages         *sqlx.Stmt `query:"get-outgoing-pending-messages"`
-	GetMessageSourceIDs                *sqlx.Stmt `query:"get-message-source-ids"`
-	GetConversationUUIDFromMessageUUID *sqlx.Stmt `query:"get-conversation-uuid-from-message-uuid"`
-	InsertMessage                      *sqlx.Stmt `query:"insert-message"`
-	UpdateMessageStatus                *sqlx.Stmt `query:"update-message-status"`
-	MessageExistsBySourceID            *sqlx.Stmt `query:"message-exists-by-source-id"`
-	GetConversationByMessageID         *sqlx.Stmt `query:"get-conversation-by-message-id"`
+	GetMessage                           *sqlx.Stmt `query:"get-message"`
+	GetMessages                          string     `query:"get-messages"`
+	GetOutgoingPendingMessages           *sqlx.Stmt `query:"get-outgoing-pending-messages"`
+	GetMessageSourceIDs                  *sqlx.Stmt `query:"get-message-source-ids"`
+	GetConversationUUIDFromMessageUUID   *sqlx.Stmt `query:"get-conversation-uuid-from-message-uuid"`
+	InsertMessage                        *sqlx.Stmt `query:"insert-message"`
+	UpdateMessageStatus                  *sqlx.Stmt `query:"update-message-status"`
+	MessageExistsBySourceID              *sqlx.Stmt `query:"message-exists-by-source-id"`
+	GetConversationByMessageID           *sqlx.Stmt `query:"get-conversation-by-message-id"`
+	GetMessagesByContactChannelID        *sqlx.Stmt `query:"get-messages-by-contact-channel-id"`
+	GetLatestOpenConversationByContactID *sqlx.Stmt `query:"get-latest-open-conversation-by-contact-id"`
 }
 
 // CreateConversation creates a new conversation and returns its ID and UUID.
-func (c *Manager) CreateConversation(contactID, contactChannelID, inboxID int, lastMessage string, lastMessageAt time.Time, subject string, appendRefNumToSubject bool) (int, string, error) {
+func (c *Manager) CreateConversation(organizationID, contactID, contactChannelID, inboxID int, lastMessage string, lastMessageAt time.Time, subject string, appendRefNumToSubject bool) (int, string, error) {
 	var (
 		id     int
 		uuid   string
 		prefix string
 	)
-	if err := c.q.InsertConversation.QueryRow(contactID, contactChannelID, models.StatusOpen, inboxID, lastMessage, lastMessageAt, subject, prefix, appendRefNumToSubject).Scan(&id, &uuid); err != nil {
+	if err := c.q.InsertConversation.QueryRow(contactID, contactChannelID, models.StatusOpen, inboxID, lastMessage, lastMessageAt, subject, prefix, appendRefNumToSubject, organizationID).Scan(&id, &uuid); err != nil {
 		c.lo.Error("error inserting new conversation into the DB", "error", err)
 		return id, uuid, err
 	}
@@ -277,10 +279,12 @@ func (c *Manager) GetConversation(id int, uuid, refNum string) (models.Conversat
 	}
 
 	// Strip name and extract plain email from "Name <email>"
-	var err error
-	conversation.InboxMail, err = stringutil.ExtractEmail(conversation.InboxMail)
-	if err != nil {
-		c.lo.Error("error extracting email from inbox mail", "inbox_mail", conversation.InboxMail, "error", err)
+	if conversation.InboxMail != "" {
+		var err error
+		conversation.InboxMail, err = stringutil.ExtractEmail(conversation.InboxMail)
+		if err != nil {
+			c.lo.Error("error extracting email from inbox mail", "inbox_mail", conversation.InboxMail, "error", err)
+		}
 	}
 
 	return conversation, nil
@@ -400,6 +404,32 @@ func (c *Manager) GetConversations(viewingUserID, userID int, teamIDs []int, lis
 		return conversations, envelope.NewError(envelope.GeneralError, c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.conversation}"), nil)
 	}
 	return conversations, nil
+}
+
+// GetMessagesByContactChannelID retrieves messages for a contact in an inbox.
+func (c *Manager) GetMessagesByContactChannelID(contactChannelID, inboxID int) ([]models.Message, error) {
+	var messages = make([]models.Message, 0)
+	if err := c.q.GetMessagesByContactChannelID.Select(&messages, contactChannelID, inboxID); err != nil {
+		c.lo.Error("error fetching messages by contact channel ID", "contact_channel_id", contactChannelID, "inbox_id", inboxID, "error", err)
+		return messages, envelope.NewError(envelope.GeneralError, c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.message}"), nil)
+	}
+	return messages, nil
+}
+
+// GetLatestOpenConversationByContactID finds an open conversation for a contact in an inbox.
+func (c *Manager) GetLatestOpenConversationByContactID(contactID, inboxID int) (int, string, error) {
+	var res struct {
+		ID   int    `db:"id"`
+		UUID string `db:"uuid"`
+	}
+	if err := c.q.GetLatestOpenConversationByContactID.Get(&res, contactID, inboxID); err != nil {
+		if err == sql.ErrNoRows {
+			return 0, "", nil
+		}
+		c.lo.Error("error fetching latest open conversation by contact ID", "contact_id", contactID, "inbox_id", inboxID, "error", err)
+		return 0, "", envelope.NewError(envelope.GeneralError, c.i18n.Ts("globals.messages.errorFetching", "name", "{globals.terms.conversation}"), nil)
+	}
+	return res.ID, res.UUID, nil
 }
 
 // ReOpenConversation reopens a conversation if it's snoozed, resolved or closed.
@@ -803,7 +833,7 @@ func (m *Manager) GetMessageSourceIDs(conversationID, limit int) ([]string, erro
 
 // SendAssignedConversationEmail sends a email for an assigned conversation to the passed user ids.
 func (m *Manager) SendAssignedConversationEmail(userIDs []int, conversation models.Conversation) error {
-	agent, err := m.userStore.GetAgent(userIDs[0], "")
+	agent, err := m.userStore.GetAgent(userIDs[0], "", null.Int{})
 	if err != nil {
 		m.lo.Error("error fetching agent", "user_id", userIDs[0], "error", err)
 		return fmt.Errorf("fetching agent: %w", err)

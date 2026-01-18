@@ -151,6 +151,7 @@ const columns = [
         { class: 'relative' },
         h(InboxDataTableDropDown, {
           inbox,
+          onViewInbox: (id) => handleViewInbox(id),
           onEditInbox: (id) => handleEditInbox(id),
           onDeleteInbox: (id) => handleDeleteInbox(id),
           onToggleInbox: (id) => handleToggleInbox(id)
@@ -160,8 +161,12 @@ const columns = [
   }
 ]
 
+const handleViewInbox = (id) => {
+  router.push({ name: 'view-inbox', params: { id } })
+}
+
 const handleEditInbox = (id) => {
-  router.push({ path: `/admin/inboxes/${id}/edit` })
+  router.push({ name: 'edit-inbox', params: { id } })
 }
 
 const handleDeleteInbox = async (id) => {

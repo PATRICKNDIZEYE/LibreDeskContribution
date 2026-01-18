@@ -18,10 +18,11 @@ const (
 
 // Inbox represents a inbox record in DB.
 type Inbox struct {
-	ID          int             `db:"id" json:"id"`
-	CreatedAt   time.Time       `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time       `db:"updated_at" json:"updated_at"`
-	Name        string          `db:"name" json:"name"`
+	ID            int             `db:"id" json:"id"`
+	CreatedAt     time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt     time.Time       `db:"updated_at" json:"updated_at"`
+	OrganizationID int            `db:"organization_id" json:"organization_id"`
+	Name          string          `db:"name" json:"name"`
 	Channel     string          `db:"channel" json:"channel"`
 	Enabled     bool            `db:"enabled" json:"enabled"`
 	CSATEnabled bool            `db:"csat_enabled" json:"csat_enabled"`
@@ -36,6 +37,13 @@ type Config struct {
 	SMTP     []SMTPConfig `json:"smtp"`
 	IMAP     []IMAPConfig `json:"imap"`
 	From     string       `json:"from"`
+}
+
+// WidgetConfig holds the widget inbox configuration.
+type WidgetConfig struct {
+	WebhookSecret string   `json:"webhook_secret"`          // Used for HMAC validation
+	WebhookURL    string   `json:"webhook_url,omitempty"`   // Optional: for sending messages back
+	AllowedOrigins []string `json:"allowed_origins,omitempty"` // CORS origins for widget script
 }
 
 // OAuthConfig holds OAuth 2.0 authentication details.

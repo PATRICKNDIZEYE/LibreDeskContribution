@@ -97,6 +97,7 @@ type Conversation struct {
 	ID                    int                    `db:"id" json:"id"`
 	CreatedAt             time.Time              `db:"created_at" json:"created_at"`
 	UpdatedAt             time.Time              `db:"updated_at" json:"updated_at"`
+	OrganizationID        int                    `db:"organization_id" json:"organization_id"`
 	UUID                  string                 `db:"uuid" json:"uuid"`
 	ContactID             int                    `db:"contact_id" json:"contact_id"`
 	InboxID               int                    `db:"inbox_id" json:"inbox_id"`

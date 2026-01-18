@@ -56,7 +56,8 @@ func handleCreateInbox(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.errorParsing", "name", "{globals.terms.request}"), err.Error(), envelope.InputError)
 	}
 
-	createdInbox, err := app.inbox.Create(inbox)
+	orgID := getOrganizationID(r)
+	createdInbox, err := app.inbox.Create(inbox, orgID)
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -163,9 +164,11 @@ func handleDeleteInbox(r *fastglue.Request) error {
 
 // validateInbox validates the inbox
 func validateInbox(app *App, inb imodels.Inbox) error {
-	// Validate from address.
-	if _, err := mail.ParseAddress(inb.From); err != nil {
-		return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.invalidFromAddress"), nil)
+	// Validate from address only for email channel (widget channel doesn't need it).
+	if inb.Channel == inbox.ChannelEmail {
+		if _, err := mail.ParseAddress(inb.From); err != nil {
+			return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.invalidFromAddress"), nil)
+		}
 	}
 	if len(inb.Config) == 0 {
 		return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.empty", "name", "config"), nil)
@@ -180,6 +183,13 @@ func validateInbox(app *App, inb imodels.Inbox) error {
 	// Validate email channel config.
 	if inb.Channel == inbox.ChannelEmail {
 		if err := validateEmailConfig(app, inb.Config); err != nil {
+			return err
+		}
+	}
+
+	// Validate widget channel config.
+	if inb.Channel == inbox.ChannelWidget {
+		if err := validateWidgetConfig(app, inb.Config); err != nil {
 			return err
 		}
 	}
@@ -244,6 +254,24 @@ func validateEmailConfig(app *App, configJSON json.RawMessage) error {
 		if !validTLSTypes[imap.TLSType] {
 			return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.invalid", "name", "imap.tls_type"), nil)
 		}
+	}
+
+	return nil
+}
+
+// validateWidgetConfig validates the widget inbox configuration.
+func validateWidgetConfig(app *App, configJSON json.RawMessage) error {
+	var cfg imodels.WidgetConfig
+	if err := json.Unmarshal(configJSON, &cfg); err != nil {
+		return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.invalid", "name", "config"), nil)
+	}
+
+	// Validate webhook_secret is present and at least 16 characters.
+	if cfg.WebhookSecret == "" {
+		return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.empty", "name", "webhook_secret"), nil)
+	}
+	if len(cfg.WebhookSecret) < 16 {
+		return envelope.NewError(envelope.InputError, "webhook_secret must be at least 16 characters", nil)
 	}
 
 	return nil

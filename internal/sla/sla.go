@@ -93,7 +93,7 @@ type teamStore interface {
 }
 
 type userStore interface {
-	GetAgent(int, string) (umodels.User, error)
+	GetAgent(int, string, null.Int) (umodels.User, error)
 }
 
 type appSettingsStore interface {
@@ -606,7 +606,7 @@ func (m *Manager) SendNotification(scheduledNotification models.ScheduledSLANoti
 			continue
 		}
 
-		agent, err := m.userStore.GetAgent(recipientID, "")
+		agent, err := m.userStore.GetAgent(recipientID, "", null.Int{})
 		if err != nil {
 			m.lo.Error("error fetching agent for SLA notification", "recipient_id", recipientID, "error", err)
 			if _, err := m.q.UpdateSLANotificationProcessed.Exec(scheduledNotification.ID); err != nil {

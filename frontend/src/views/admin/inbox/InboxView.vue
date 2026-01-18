@@ -9,7 +9,7 @@
         <p>Connect your Google or Microsoft email account, or configure IMAP and SMTP settings manually.</p>
         <p>Each added inbox creates a new email channel for receiving customer emails.</p>
         <p>
-          <a href="https://docs.libredesk.io/configuration/connecting-inboxes" target="_blank">
+          <a href="https://docs.harbordesk.io/configuration/connecting-inboxes" target="_blank">
             Learn more
           </a>
         </p>

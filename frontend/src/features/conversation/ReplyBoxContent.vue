@@ -32,7 +32,7 @@
     <!-- To, CC, and BCC fields -->
     <div
       :class="['space-y-3', isFullscreen ? 'p-4 border-b border-border' : 'mb-4']"
-      v-if="messageType === 'reply'"
+      v-if="messageType === 'reply' && conversationStore.current.inbox_channel === 'email'"
     >
       <div class="flex items-center space-x-2">
         <label class="w-12 text-sm font-medium text-muted-foreground">TO:</label>

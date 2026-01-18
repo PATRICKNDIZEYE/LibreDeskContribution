@@ -269,6 +269,27 @@ const processSend = async () => {
     // Send message if there is text content in the editor or media files are attached.
     if (hasTextContent.value > 0 || mediaFiles.value.length > 0) {
       const message = htmlContent.value
+      const isEmailReply =
+        messageType.value === 'reply' && conversationStore.current?.inbox_channel === 'email'
+      const fallbackTo = conversationStore.current?.contact?.email
+      let toList = to.value
+        ? to.value
+            .split(',')
+            .map((email) => email.trim())
+            .filter((email) => email)
+        : []
+      if (isEmailReply && toList.length === 0) {
+        if (fallbackTo) {
+          toList = [fallbackTo]
+          to.value = fallbackTo
+        } else {
+          emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
+            variant: 'destructive',
+            description: t('globals.messages.empty', { name: '`to`' })
+          })
+          return
+        }
+      }
       await api.sendMessage(conversationStore.current.uuid, {
         sender_type: UserTypeAgent,
         private: messageType.value === 'private_note',
@@ -285,12 +306,7 @@ const processSend = async () => {
               .map((email) => email.trim())
               .filter((email) => email)
           : [],
-        to: to.value
-          ? to.value
-              .split(',')
-              .map((email) => email.trim())
-              .filter((email) => email)
-          : []
+        to: toList
       })
     }
 

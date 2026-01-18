@@ -333,7 +333,8 @@ func handleOAuthCallback(r *fastglue.Request) error {
 		Config:      json.RawMessage(configJSON),
 	}
 
-	_, err = app.inbox.Create(newInbox)
+	orgID := getOrganizationID(r)
+	_, err = app.inbox.Create(newInbox, orgID)
 	if err != nil {
 		app.lo.Error("Failed to create inbox", "error", err)
 		return r.Redirect("/admin/inboxes?error=inbox_creation_failed", fasthttp.StatusFound, nil, "")

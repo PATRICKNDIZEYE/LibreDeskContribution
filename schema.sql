@@ -1,6 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
-DROP TYPE IF EXISTS "channels" CASCADE; CREATE TYPE "channels" AS ENUM ('email');
+DROP TYPE IF EXISTS "channels" CASCADE; CREATE TYPE "channels" AS ENUM ('email', 'widget');
 DROP TYPE IF EXISTS "message_type" CASCADE; CREATE TYPE "message_type" AS ENUM ('incoming','outgoing','activity');
 DROP TYPE IF EXISTS "message_sender_type" CASCADE; CREATE TYPE "message_sender_type" AS ENUM ('agent','contact');
 DROP TYPE IF EXISTS "message_status" CASCADE; CREATE TYPE "message_status" AS ENUM ('received','sent','failed','pending');
@@ -42,11 +42,28 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TABLE IF EXISTS organizations CASCADE;
+CREATE TABLE organizations (
+	id SERIAL PRIMARY KEY,
+	created_at TIMESTAMPTZ DEFAULT NOW(),
+	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	"name" TEXT NOT NULL,
+	slug TEXT NOT NULL UNIQUE,
+	settings JSONB DEFAULT '{}'::jsonb NOT NULL,
+	CONSTRAINT constraint_organizations_on_name CHECK (length("name") <= 255),
+	CONSTRAINT constraint_organizations_on_slug CHECK (length(slug) <= 255)
+);
+CREATE INDEX index_organizations_on_slug ON organizations(slug);
+
+-- Create default organization for fresh installs
+INSERT INTO organizations ("name", slug) VALUES ('Default Organization', 'default') ON CONFLICT DO NOTHING;
+
 DROP TABLE IF EXISTS sla_policies CASCADE;
 CREATE TABLE sla_policies (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	name TEXT NOT NULL,
 	description TEXT NULL,
 	first_response_time TEXT NOT NULL,
@@ -56,12 +73,14 @@ CREATE TABLE sla_policies (
 	CONSTRAINT constraint_sla_policies_on_name CHECK (length(name) <= 140),
 	CONSTRAINT constraint_sla_policies_on_description CHECK (length(description) <= 300)
 );
+CREATE INDEX index_sla_policies_on_organization_id ON sla_policies(organization_id);
 
 DROP TABLE IF EXISTS business_hours CASCADE;
 CREATE TABLE business_hours (
     id SERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	name TEXT NOT NULL,
 	description TEXT NULL,
 	is_always_open BOOL DEFAULT false NOT NULL,
@@ -70,12 +89,14 @@ CREATE TABLE business_hours (
 	CONSTRAINT constraint_business_hours_on_name CHECK (length(name) <= 140),
 	CONSTRAINT constraint_business_hours_on_description CHECK (length(description) <= 300)
 );
+CREATE INDEX index_business_hours_on_organization_id ON business_hours(organization_id);
 
 DROP TABLE IF EXISTS inboxes CASCADE;
 CREATE TABLE inboxes (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	"name" TEXT NOT NULL,
 	deleted_at TIMESTAMPTZ NULL,
 	channel channels NOT NULL,
@@ -85,12 +106,14 @@ CREATE TABLE inboxes (
 	"from" TEXT NULL,
 	CONSTRAINT constraint_inboxes_on_name CHECK (length("name") <= 140)
 );
+CREATE INDEX index_inboxes_on_organization_id ON inboxes(organization_id);
 
 DROP TABLE IF EXISTS teams CASCADE;
 CREATE TABLE teams (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	"name" TEXT NOT NULL,
 	emoji TEXT NULL,
 	conversation_assignment_type conversation_assignment_type NOT NULL,
@@ -104,26 +127,31 @@ CREATE TABLE teams (
 	CONSTRAINT constraint_teams_on_emoji CHECK (length(emoji) <= 10),
 	CONSTRAINT constraint_teams_on_name CHECK (length("name") <= 140),
 	CONSTRAINT constraint_teams_on_timezone CHECK (length(timezone) <= 140),
-	CONSTRAINT constraint_teams_on_name_unique UNIQUE ("name")
+	CONSTRAINT constraint_teams_on_name_unique UNIQUE (organization_id, "name")
 );
+CREATE INDEX index_teams_on_organization_id ON teams(organization_id);
 
 DROP TABLE IF EXISTS roles CASCADE;
 CREATE TABLE roles (
     id SERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
     permissions TEXT[] DEFAULT '{}'::TEXT[] NOT NULL,
-    "name" TEXT UNIQUE NOT NULL,
+    "name" TEXT NOT NULL,
     description TEXT NULL,
 	CONSTRAINT constraint_roles_on_name CHECK (length("name") <= 50),
-	CONSTRAINT constraint_roles_on_description CHECK (length(description) <= 300)
+	CONSTRAINT constraint_roles_on_description CHECK (length(description) <= 300),
+	CONSTRAINT constraint_roles_on_name_unique UNIQUE (organization_id, "name")
 );
+CREATE INDEX index_roles_on_organization_id ON roles(organization_id);
 
 DROP TABLE IF EXISTS users CASCADE;
 CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE,
     type user_type NOT NULL,
     deleted_at TIMESTAMPTZ NULL,
     enabled BOOL DEFAULT TRUE NOT NULL,
@@ -152,10 +180,11 @@ CREATE TABLE users (
     CONSTRAINT constraint_users_on_first_name CHECK (LENGTH(first_name) <= 140),
     CONSTRAINT constraint_users_on_last_name CHECK (LENGTH(last_name) <= 140)
 );
-CREATE UNIQUE INDEX index_unique_users_on_email_and_type_when_deleted_at_is_null ON users (email, type)
+CREATE UNIQUE INDEX index_unique_users_on_email_and_type_when_deleted_at_is_null ON users (organization_id, email, type)
 WHERE deleted_at IS NULL;
 CREATE INDEX index_tgrm_users_on_email ON users USING GIN (email gin_trgm_ops);
 CREATE INDEX index_users_on_api_key ON users(api_key);
+CREATE INDEX index_users_on_organization_id ON users(organization_id);
 
 DROP TABLE IF EXISTS user_roles CASCADE;
 CREATE TABLE user_roles (
@@ -176,16 +205,22 @@ CREATE TABLE conversation_statuses (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
-	"name" TEXT NOT NULL UNIQUE
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
+	"name" TEXT NOT NULL,
+	CONSTRAINT constraint_conversation_statuses_on_name_unique UNIQUE (organization_id, "name")
 );
+CREATE INDEX index_conversation_statuses_on_organization_id ON conversation_statuses(organization_id);
 
 DROP TABLE IF EXISTS conversation_priorities CASCADE;
 CREATE TABLE conversation_priorities (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
-	"name" TEXT NOT NULL UNIQUE
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
+	"name" TEXT NOT NULL,
+	CONSTRAINT constraint_conversation_priorities_on_name_unique UNIQUE (organization_id, "name")
 );
+CREATE INDEX index_conversation_priorities_on_organization_id ON conversation_priorities(organization_id);
 
 DROP TABLE IF EXISTS contact_channels CASCADE;
 CREATE TABLE contact_channels (
@@ -209,6 +244,7 @@ CREATE TABLE conversations (
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     "uuid" UUID DEFAULT gen_random_uuid() NOT NULL UNIQUE,
 	reference_number TEXT DEFAULT generate_reference_number('') NOT NULL UNIQUE,
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 
 	-- Cascade deletes when contact is deleted.
     contact_id BIGINT REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
@@ -241,7 +277,8 @@ CREATE TABLE conversations (
 	last_message TEXT NULL,
 	last_message_sender message_sender_type NULL,
 	next_sla_deadline_at TIMESTAMPTZ NULL,
-	snoozed_until TIMESTAMPTZ NULL
+	snoozed_until TIMESTAMPTZ NULL,
+	CONSTRAINT constraint_conversations_on_reference_number_unique UNIQUE (organization_id, reference_number)
 );
 CREATE INDEX index_conversations_on_assigned_user_id ON conversations (assigned_user_id);
 CREATE INDEX index_conversations_on_assigned_team_id ON conversations (assigned_team_id);
@@ -254,6 +291,7 @@ CREATE INDEX index_conversations_on_created_at ON conversations (created_at);
 CREATE INDEX index_conversations_on_last_message_at ON conversations (last_message_at);
 CREATE INDEX index_conversations_on_next_sla_deadline_at ON conversations (next_sla_deadline_at);
 CREATE INDEX index_conversations_on_waiting_since ON conversations (waiting_since);
+CREATE INDEX index_conversations_on_organization_id ON conversations (organization_id);
 
 DROP TABLE IF EXISTS conversation_messages CASCADE;
 CREATE TABLE conversation_messages (
@@ -284,6 +322,7 @@ CREATE TABLE automation_rules (
     id SERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
     "name" TEXT NOT NULL,
     description TEXT NULL,
     "type" VARCHAR NOT NULL,
@@ -295,6 +334,7 @@ CREATE TABLE automation_rules (
     CONSTRAINT constraint_automation_rules_on_name CHECK (length("name") <= 140),
     CONSTRAINT constraint_automation_rules_on_description CHECK (length(description) <= 300)
 );
+CREATE INDEX index_automation_rules_on_organization_id ON automation_rules(organization_id);
 CREATE INDEX index_automation_rules_on_enabled_and_weight ON automation_rules(enabled, weight);
 CREATE INDEX index_automation_rules_on_type_and_weight ON automation_rules(type, weight);
 
@@ -315,6 +355,7 @@ CREATE TABLE macros (
    id SERIAL PRIMARY KEY,
    created_at TIMESTAMPTZ DEFAULT NOW(),
    updated_at TIMESTAMPTZ DEFAULT NOW(),
+   organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
    name TEXT NOT NULL,
    actions JSONB DEFAULT '{}'::jsonb NOT NULL,
    visibility macro_visibility NOT NULL,
@@ -327,6 +368,7 @@ CREATE TABLE macros (
    CONSTRAINT name_length CHECK (length(name) <= 140),
    CONSTRAINT message_content_length CHECK (length(message_content) <= 5000)
 );
+CREATE INDEX index_macros_on_organization_id ON macros(organization_id);
 
 DROP TABLE IF EXISTS conversation_participants CASCADE;
 CREATE TABLE conversation_participants (
@@ -355,6 +397,7 @@ CREATE TABLE media (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	"uuid" uuid DEFAULT gen_random_uuid() NOT NULL UNIQUE,
 	store "media_store" NOT NULL,
 	filename TEXT NOT NULL,
@@ -370,12 +413,14 @@ CREATE TABLE media (
 );
 CREATE INDEX index_media_on_model_type_and_model_id ON media(model_type, model_id);
 CREATE INDEX index_media_on_content_id ON media(content_id);
+CREATE INDEX index_media_on_organization_id ON media(organization_id);
 
 DROP TABLE IF EXISTS oidc CASCADE;
 CREATE TABLE oidc (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	"name" TEXT NULL,
 	provider_url TEXT NOT NULL,
 	client_id TEXT NOT NULL,
@@ -384,24 +429,30 @@ CREATE TABLE oidc (
 	provider VARCHAR NULL,
 	CONSTRAINT constraint_oidc_on_name CHECK (length("name") <= 140)
 );
+CREATE INDEX index_oidc_on_organization_id ON oidc(organization_id);
 
 DROP TABLE IF EXISTS settings CASCADE;
 CREATE TABLE settings (
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
-	"key" TEXT NOT NULL UNIQUE,
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
+	"key" TEXT NOT NULL,
 	value jsonb DEFAULT '{}'::jsonb NOT NULL,
-	CONSTRAINT settings_key_key UNIQUE ("key")
+	CONSTRAINT settings_key_key UNIQUE (organization_id, "key")
 );
 CREATE INDEX index_settings_on_key ON settings USING btree ("key");
+CREATE INDEX index_settings_on_organization_id ON settings(organization_id);
 
 DROP TABLE IF EXISTS tags CASCADE;
 CREATE TABLE tags (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
-	"name" TEXT NOT NULL UNIQUE,
-	CONSTRAINT constraint_tags_on_name CHECK (length("name") <= 140)
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
+	"name" TEXT NOT NULL,
+	CONSTRAINT constraint_tags_on_name CHECK (length("name") <= 140),
+	CONSTRAINT constraint_tags_on_name_unique UNIQUE (organization_id, "name")
 );
+CREATE INDEX index_tags_on_organization_id ON tags(organization_id);
 
 DROP TABLE IF EXISTS team_members CASCADE;
 CREATE TABLE team_members (
@@ -422,6 +473,7 @@ CREATE TABLE templates (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	type template_type NOT NULL,
 	body TEXT NOT NULL,
 	is_default bool DEFAULT false NOT NULL,
@@ -431,8 +483,9 @@ CREATE TABLE templates (
 	CONSTRAINT constraint_templates_on_name CHECK (length("name") <= 140),
 	CONSTRAINT constraint_templates_on_subject CHECK (length(subject) <= 1000)
 );
-CREATE UNIQUE INDEX index_unique_templates_on_is_default_when_is_default_is_true ON templates USING btree (is_default)
+CREATE UNIQUE INDEX index_unique_templates_on_is_default_when_is_default_is_true ON templates USING btree (organization_id, is_default)
 WHERE (is_default = true);
+CREATE INDEX index_templates_on_organization_id ON templates(organization_id);
 
 DROP TABLE IF EXISTS conversation_tags CASCADE;
 CREATE TABLE conversation_tags (
@@ -468,6 +521,7 @@ CREATE TABLE views (
     id SERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
     name TEXT NOT NULL,
     filters JSONB NOT NULL,
     visibility view_visibility NOT NULL DEFAULT 'user',
@@ -478,6 +532,7 @@ CREATE TABLE views (
     CONSTRAINT constraint_views_visibility_user CHECK (visibility != 'user' OR user_id IS NOT NULL),
     CONSTRAINT constraint_views_visibility_team CHECK (visibility != 'team' OR team_id IS NOT NULL)
 );
+CREATE INDEX index_views_on_organization_id ON views(organization_id);
 CREATE INDEX index_views_on_user_id ON views(user_id);
 CREATE INDEX index_views_on_visibility ON views(visibility);
 CREATE INDEX index_views_on_team_id ON views(team_id);
@@ -541,33 +596,40 @@ CREATE TABLE ai_providers (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	name TEXT NOT NULL UNIQUE,
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
+	name TEXT NOT NULL,
 	provider ai_provider NOT NULL,
 	config JSONB NOT NULL DEFAULT '{}',
 	is_default BOOLEAN NOT NULL DEFAULT FALSE,
-	CONSTRAINT constraint_ai_providers_on_name CHECK (length(name) <= 140)
+	CONSTRAINT constraint_ai_providers_on_name CHECK (length(name) <= 140),
+	CONSTRAINT constraint_ai_providers_on_name_unique UNIQUE (organization_id, name)
 );
-CREATE UNIQUE INDEX index_unique_ai_providers_on_is_default_when_is_default_is_true ON ai_providers USING btree (is_default)
+CREATE UNIQUE INDEX index_unique_ai_providers_on_is_default_when_is_default_is_true ON ai_providers USING btree (organization_id, is_default)
 WHERE (is_default = true);
+CREATE INDEX index_ai_providers_on_organization_id ON ai_providers(organization_id);
 
 DROP TABLE IF EXISTS ai_prompts CASCADE;
 CREATE TABLE ai_prompts (
     id SERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	title TEXT NOT NULL,
-    key TEXT NOT NULL UNIQUE,
+    key TEXT NOT NULL,
     content TEXT NOT NULL,
 	CONSTRAINT constraint_prompts_on_title CHECK (length(title) <= 140),
-    CONSTRAINT constraint_prompts_on_key CHECK (length(key) <= 140)
+    CONSTRAINT constraint_prompts_on_key CHECK (length(key) <= 140),
+	CONSTRAINT constraint_ai_prompts_on_key_unique UNIQUE (organization_id, key)
 );
 CREATE INDEX index_ai_prompts_on_key ON ai_prompts USING btree (key);
+CREATE INDEX index_ai_prompts_on_organization_id ON ai_prompts(organization_id);
 
 DROP TABLE IF EXISTS custom_attribute_definitions CASCADE;
 CREATE TABLE custom_attribute_definitions (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	"name" TEXT NOT NULL,
 	description TEXT NOT NULL,
 	applies_to TEXT NOT NULL,
@@ -583,25 +645,29 @@ CREATE TABLE custom_attribute_definitions (
 	CONSTRAINT constraint_custom_attribute_definitions_on_data_type CHECK (length(data_type) <= 100),
 	CONSTRAINT constraint_custom_attribute_definitions_on_regex CHECK (length(regex) <= 1000),
 	CONSTRAINT constraint_custom_attribute_definitions_on_regex_hint CHECK (length(regex_hint) <= 1000),
-	CONSTRAINT constraint_custom_attribute_definitions_key_applies_to_unique UNIQUE (key, applies_to)
+	CONSTRAINT constraint_custom_attribute_definitions_key_applies_to_unique UNIQUE (organization_id, key, applies_to)
 );
+CREATE INDEX index_custom_attribute_definitions_on_organization_id ON custom_attribute_definitions(organization_id);
 
 DROP TABLE IF EXISTS contact_notes CASCADE;
 CREATE TABLE contact_notes (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	contact_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
 	note TEXT NOT NULL,
 	user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX index_contact_notes_on_contact_id_created_at ON contact_notes (contact_id, created_at);
+CREATE INDEX index_contact_notes_on_organization_id ON contact_notes(organization_id);
 
 DROP TABLE IF EXISTS activity_logs CASCADE;
 CREATE TABLE activity_logs (
 	id BIGSERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE,
 	activity_type activity_log_type NOT NULL,
 	activity_description TEXT NOT NULL,
 	actor_id INT REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
@@ -612,12 +678,14 @@ CREATE TABLE activity_logs (
 CREATE INDEX IF NOT EXISTS index_activity_logs_on_actor_id ON activity_logs (actor_id);
 CREATE INDEX IF NOT EXISTS index_activity_logs_on_activity_type ON activity_logs (activity_type);
 CREATE INDEX IF NOT EXISTS index_activity_logs_on_created_at ON activity_logs (created_at);
+CREATE INDEX IF NOT EXISTS index_activity_logs_on_organization_id ON activity_logs (organization_id);
 
 DROP TABLE IF EXISTS webhooks CASCADE;
 CREATE TABLE webhooks (
 	id SERIAL PRIMARY KEY,
 	created_at TIMESTAMPTZ DEFAULT NOW(),
 	updated_at TIMESTAMPTZ DEFAULT NOW(),
+	organization_id INT REFERENCES organizations(id) ON DELETE CASCADE ON UPDATE CASCADE NOT NULL,
 	name TEXT NOT NULL,
 	url TEXT NOT NULL,
 	events webhook_event[] NOT NULL DEFAULT '{}',
@@ -628,84 +696,80 @@ CREATE TABLE webhooks (
 	CONSTRAINT constraint_webhooks_on_secret CHECK (length(secret) <= 255),
 	CONSTRAINT constraint_webhooks_on_events_not_empty CHECK (array_length(events, 1) > 0)
 );
+CREATE INDEX index_webhooks_on_organization_id ON webhooks(organization_id);
 
 INSERT INTO ai_providers
-("name", provider, config, is_default)
-VALUES('openai', 'openai', '{"api_key": ""}'::jsonb, true);
+(organization_id, "name", provider, config, is_default)
+SELECT id, 'openai', 'openai', '{"api_key": ""}'::jsonb, true FROM organizations WHERE slug = 'default';
 
 -- Default AI prompts
-INSERT INTO ai_prompts ("key", "content", title)
-VALUES
-('make_friendly', 'Modify the text to make it more friendly and approachable.', 'Make Friendly'),
-('make_concise', 'Simplify the text to make it more concise and to the point.', 'Make Concise'),
-('add_empathy', 'Add empathy to the text while retaining the original meaning.', 'Add Empathy'),
-('adjust_positive_tone', 'Adjust the tone of the text to make it sound more positive and reassuring.', 'Adjust Positive Tone'),
-('make_professional', 'Rephrase the text to make it sound more formal and professional and to the point.', 'Make Professional');
+INSERT INTO ai_prompts (organization_id, "key", "content", title)
+SELECT id, 'make_friendly', 'Modify the text to make it more friendly and approachable.', 'Make Friendly' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'make_concise', 'Simplify the text to make it more concise and to the point.', 'Make Concise' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'add_empathy', 'Add empathy to the text while retaining the original meaning.', 'Add Empathy' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'adjust_positive_tone', 'Adjust the tone of the text to make it sound more positive and reassuring.', 'Adjust Positive Tone' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'make_professional', 'Rephrase the text to make it sound more formal and professional and to the point.', 'Make Professional' FROM organizations WHERE slug = 'default';
 
 -- Default settings
-INSERT INTO settings ("key", value)
-VALUES
-    ('app.lang', '"en"'::jsonb),
-    ('app.root_url', '"http://localhost:9000"'::jsonb),
-    ('app.logo_url', '"http://localhost:9000/logo.png"'::jsonb),
-    ('app.site_name', '"LIBREDESK"'::jsonb),
-    ('app.favicon_url', '"http://localhost:9000/favicon.ico"'::jsonb),
-    ('app.max_file_upload_size', '20'::jsonb),
-    ('app.allowed_file_upload_extensions', '["*"]'::jsonb),
-	('app.timezone', '"Asia/Kolkata"'::jsonb),
-	('app.business_hours_id', '""'::jsonb),
-    ('notification.email.username', '"admin@yourcompany.com"'::jsonb),
-    ('notification.email.host', '"smtp.gmail.com"'::jsonb),
-    ('notification.email.port', '587'::jsonb),
-    ('notification.email.password', '""'::jsonb),
-    ('notification.email.max_conns', '5'::jsonb),
-    ('notification.email.idle_timeout', '"25s"'::jsonb),
-    ('notification.email.wait_timeout', '"60s"'::jsonb),
-    ('notification.email.auth_protocol', '"plain"'::jsonb),
-	('notification.email.tls_type', '"starttls"'::jsonb),
-	('notification.email.tls_skip_verify', 'false'::jsonb),
-	('notification.email.hello_hostname', '""'::jsonb),
-    ('notification.email.email_address', '"admin@yourcompany.com"'::jsonb),
-    ('notification.email.max_msg_retries', '3'::jsonb),
-    ('notification.email.enabled', 'false'::jsonb);
+INSERT INTO settings (organization_id, "key", value)
+SELECT id, 'app.lang', '"en"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.root_url', '"http://localhost:9000"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.logo_url', '"http://localhost:9000/logo.png"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.site_name', '"HARBORDESK"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.favicon_url', '"http://localhost:9000/favicon.ico"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.max_file_upload_size', '20'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.allowed_file_upload_extensions', '["*"]'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.timezone', '"Asia/Kolkata"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'app.business_hours_id', '""'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.username', '"admin@yourcompany.com"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.host', '"smtp.gmail.com"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.port', '587'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.password', '""'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.max_conns', '5'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.idle_timeout', '"25s"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.wait_timeout', '"60s"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.auth_protocol', '"plain"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.tls_type', '"starttls"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.tls_skip_verify', 'false'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.hello_hostname', '""'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.email_address', '"admin@yourcompany.com"'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.max_msg_retries', '3'::jsonb FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'notification.email.enabled', 'false'::jsonb FROM organizations WHERE slug = 'default';
 
 -- Default conversation priorities
-INSERT INTO conversation_priorities (name) VALUES
-('Low'),
-('Medium'),
-('High');
+INSERT INTO conversation_priorities (organization_id, name)
+SELECT id, 'Low' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'Medium' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'High' FROM organizations WHERE slug = 'default';
 
 -- Default conversation statuses
-INSERT INTO conversation_statuses (name) VALUES
-('Open'),
-('Snoozed'),
-('Resolved'),
-('Closed');
+INSERT INTO conversation_statuses (organization_id, name)
+SELECT id, 'Open' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'Snoozed' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'Resolved' FROM organizations WHERE slug = 'default'
+UNION ALL SELECT id, 'Closed' FROM organizations WHERE slug = 'default';
 
 -- Default roles
 INSERT INTO
-	roles ("name", description, permissions)
-VALUES
-	(
-		'Agent',
-		'Role for all agents with limited access to conversations.',
-		'{conversations:read_all,conversations:read_unassigned,conversations:read_assigned,conversations:read_team_inbox,conversations:read_team_all,conversations:read,conversations:update_user_assignee,conversations:update_team_assignee,conversations:update_priority,conversations:update_status,conversations:update_tags,messages:read,messages:write,view:manage}'
-	);
+	roles (organization_id, "name", description, permissions)
+SELECT id, 'Agent', 'Role for all agents with limited access to conversations.', '{conversations:read_all,conversations:read_unassigned,conversations:read_assigned,conversations:read_team_inbox,conversations:read_team_all,conversations:read,conversations:update_user_assignee,conversations:update_team_assignee,conversations:update_priority,conversations:update_status,conversations:update_tags,messages:read,messages:write,view:manage}'
+FROM organizations WHERE slug = 'default';
 
 INSERT INTO
-	roles ("name", description, permissions)
-VALUES
-	(
-		'Admin',
-		'Role for users who have complete access to everything.',
-		'{webhooks:manage,activity_logs:manage,custom_attributes:manage,contacts:read_all,contacts:read,contacts:write,contacts:block,contact_notes:read,contact_notes:write,contact_notes:delete,conversations:write,ai:manage,general_settings:manage,notification_settings:manage,oidc:manage,conversations:read_all,conversations:read_unassigned,conversations:read_assigned,conversations:read_team_inbox,conversations:read_team_all,conversations:read,conversations:update_user_assignee,conversations:update_team_assignee,conversations:update_priority,conversations:update_status,conversations:update_tags,messages:read,messages:write,view:manage,shared_views:manage,status:manage,tags:manage,macros:manage,users:manage,teams:manage,automations:manage,inboxes:manage,roles:manage,reports:manage,templates:manage,business_hours:manage,sla:manage}'
-	);
+	roles (organization_id, "name", description, permissions)
+SELECT id, 'Admin', 'Role for users who have complete access to everything.', '{webhooks:manage,activity_logs:manage,custom_attributes:manage,contacts:read_all,contacts:read,contacts:write,contacts:block,contact_notes:read,contact_notes:write,contact_notes:delete,conversations:write,ai:manage,general_settings:manage,notification_settings:manage,oidc:manage,conversations:read_all,conversations:read_unassigned,conversations:read_assigned,conversations:read_team_inbox,conversations:read_team_all,conversations:read,conversations:update_user_assignee,conversations:update_team_assignee,conversations:update_priority,conversations:update_status,conversations:update_tags,messages:read,messages:write,view:manage,shared_views:manage,status:manage,tags:manage,macros:manage,users:manage,teams:manage,automations:manage,inboxes:manage,roles:manage,reports:manage,templates:manage,business_hours:manage,sla:manage}'
+FROM organizations WHERE slug = 'default';
+
+INSERT INTO
+	roles (organization_id, "name", description, permissions)
+SELECT id, 'SuperAdmin', 'Global administrator for managing organizations.', '{organizations:manage,webhooks:manage,activity_logs:manage,custom_attributes:manage,contacts:read_all,contacts:read,contacts:write,contacts:block,contact_notes:read,contact_notes:write,contact_notes:delete,conversations:write,ai:manage,general_settings:manage,notification_settings:manage,oidc:manage,conversations:read_all,conversations:read_unassigned,conversations:read_assigned,conversations:read_team_inbox,conversations:read_team_all,conversations:read,conversations:update_user_assignee,conversations:update_team_assignee,conversations:update_priority,conversations:update_status,conversations:update_tags,messages:read,messages:write,view:manage,shared_views:manage,status:manage,tags:manage,macros:manage,users:manage,teams:manage,automations:manage,inboxes:manage,roles:manage,reports:manage,templates:manage,business_hours:manage,sla:manage}'
+FROM organizations WHERE slug = 'default';
 
 
 -- Email notification templates
 INSERT INTO templates
-("type", body, is_default, "name", subject, is_builtin)
-VALUES('email_notification'::template_type, '
+(organization_id, "type", body, is_default, "name", subject, is_builtin)
+SELECT id, 'email_notification'::template_type, '
 <p>A new conversation has been assigned to you:</p>
 
 <div>
@@ -719,16 +783,15 @@ VALUES('email_notification'::template_type, '
 
 <div>
     Best regards,<br>
-    Libredesk
+    HarborDesk
 </div>
 
-', false, 'Conversation assigned', 'New conversation assigned to you', true);
+', false, 'Conversation assigned', 'New conversation assigned to you', true
+FROM organizations WHERE slug = 'default';
 
 INSERT INTO templates
-("type", body, is_default, "name", subject, is_builtin)
-VALUES (
-  'email_notification'::template_type,
-  '
+(organization_id, "type", body, is_default, "name", subject, is_builtin)
+SELECT id, 'email_notification'::template_type, '
 
 <p>This is a notification that the SLA for conversation {{ .Conversation.ReferenceNumber }} is approaching the SLA deadline for {{ .SLA.Metric }}.</p>
 
@@ -746,21 +809,15 @@ VALUES (
 
 <p>
   Best regards,<br>
-  Libredesk
+  HarborDesk
 </p>
 
-',
-  false,
-  'SLA breach warning',
-  'SLA Alert: Conversation {{ .Conversation.ReferenceNumber }} is approaching SLA deadline for {{ .SLA.Metric }}',
-  true
-);
+', false, 'SLA breach warning', 'SLA Alert: Conversation {{ .Conversation.ReferenceNumber }} is approaching SLA deadline for {{ .SLA.Metric }}', true
+FROM organizations WHERE slug = 'default';
 
 INSERT INTO templates
-("type", body, is_default, "name", subject, is_builtin)
-VALUES (
-  'email_notification'::template_type,
-  '
+(organization_id, "type", body, is_default, "name", subject, is_builtin)
+SELECT id, 'email_notification'::template_type, '
 <p>This is an urgent alert that the SLA for conversation {{ .Conversation.ReferenceNumber }} has been breached for {{ .SLA.Metric }}. Please take immediate action.</p>
 
 <p>
@@ -777,12 +834,8 @@ VALUES (
 
 <p>
   Best regards,<br>
-  Libredesk
+  HarborDesk
 </p>
 
-',
-  false,
-  'SLA breached',
-  'Urgent: SLA Breach for Conversation {{ .Conversation.ReferenceNumber }} for {{ .SLA.Metric }}',
-  true
-);
+', false, 'SLA breached', 'Urgent: SLA Breach for Conversation {{ .Conversation.ReferenceNumber }} for {{ .SLA.Metric }}', true
+FROM organizations WHERE slug = 'default';

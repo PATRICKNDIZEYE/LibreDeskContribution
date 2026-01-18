@@ -18,6 +18,7 @@ type ActivityLog struct {
 	ID                  int64     `db:"id" json:"id"`
 	CreatedAt           time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt           time.Time `db:"updated_at" json:"updated_at"`
+	OrganizationID      int       `db:"organization_id" json:"organization_id"`
 	ActivityType        string    `db:"activity_type" json:"activity_type"`
 	ActivityDescription string    `db:"activity_description" json:"activity_description"`
 	ActorID             int       `db:"actor_id" json:"actor_id"`

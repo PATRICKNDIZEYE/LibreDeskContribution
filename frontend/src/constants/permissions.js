@@ -41,5 +41,6 @@ export const permissions = {
   CONTACT_NOTES_WRITE: 'contact_notes:write',
   CONTACT_NOTES_DELETE: 'contact_notes:delete',
   ACTIVITY_LOGS_MANAGE: 'activity_logs:manage',
-  WEBHOOKS_MANAGE: 'webhooks:manage'
+  WEBHOOKS_MANAGE: 'webhooks:manage',
+  ORGANIZATIONS_MANAGE: 'organizations:manage'
 }

@@ -37,6 +37,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/inbox"
 	"github.com/abhinavxd/libredesk/internal/media"
 	"github.com/abhinavxd/libredesk/internal/oidc"
+	"github.com/abhinavxd/libredesk/internal/organization"
 	"github.com/abhinavxd/libredesk/internal/role"
 	"github.com/abhinavxd/libredesk/internal/setting"
 	"github.com/abhinavxd/libredesk/internal/tag"
@@ -80,6 +81,7 @@ type App struct {
 	media           *media.Manager
 	setting         *setting.Manager
 	role            *role.Manager
+	organization    *organization.Manager
 	user            *user.Manager
 	team            *team.Manager
 	status          *status.Manager
@@ -208,6 +210,7 @@ func main() {
 		businessHours               = initBusinessHours(db, i18n)
 		webhook                     = initWebhook(db, i18n)
 		user                        = initUser(i18n, db)
+		organization                = initOrganization(db, i18n)
 		wsHub                       = initWS(user)
 		notifier                    = initNotifier()
 		automation                  = initAutomationEngine(db, i18n)
@@ -259,6 +262,7 @@ func main() {
 		csat:            initCSAT(db, i18n),
 		search:          initSearch(db, i18n),
 		role:            initRole(db, i18n),
+		organization:    organization,
 		tag:             initTag(db, i18n),
 		macro:           initMacro(db, i18n),
 		ai:              initAI(db, i18n),

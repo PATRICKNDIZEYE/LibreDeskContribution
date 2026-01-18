@@ -17,10 +17,11 @@ const (
 
 // Media represents an uploaded object in DB and storage backend.
 type Media struct {
-	ID          int             `db:"id" json:"id"`
-	CreatedAt   time.Time       `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time       `db:"updated_at" json:"updated_at"`
-	UUID        string          `db:"uuid" json:"uuid"`
+	ID             int             `db:"id" json:"id"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time       `db:"updated_at" json:"updated_at"`
+	OrganizationID int             `db:"organization_id" json:"organization_id"`
+	UUID           string          `db:"uuid" json:"uuid"`
 	Store       string          `db:"store" json:"store"`
 	Filename    string          `db:"filename" json:"filename"`
 	ContentType string          `db:"content_type" json:"content_type"`

@@ -9,6 +9,7 @@ import (
 
 	"github.com/abhinavxd/libredesk/internal/ws/models"
 	"github.com/fasthttp/websocket"
+	"github.com/volatiletech/null/v9"
 )
 
 // SafeBool is a thread-safe boolean.
@@ -95,8 +96,10 @@ func (c *Client) Listen() {
 // processIncomingMessage processes incoming messages from the client.
 func (c *Client) processIncomingMessage(data []byte) {
 	// Handle ping messages, and update last active time for user.
+	// Note: organization_id is not available in WS context, pass NULL
+	// The query allows NULL which will update across organizations
 	if string(data) == "ping" {
-		c.Hub.userStore.UpdateLastActive(c.ID)
+		c.Hub.userStore.UpdateLastActive(c.ID, null.Int{})
 		c.SendMessage([]byte("pong"), websocket.TextMessage)
 		return
 	}

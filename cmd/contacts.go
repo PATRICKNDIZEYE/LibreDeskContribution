@@ -33,7 +33,8 @@ func handleGetContacts(r *fastglue.Request) error {
 		pageSize, _ = strconv.Atoi(string(r.RequestCtx.QueryArgs().Peek("page_size")))
 		total       = 0
 	)
-	contacts, err := app.user.GetContacts(page, pageSize, order, orderBy, filters)
+	orgID := getOrganizationID(r)
+	contacts, err := app.user.GetContacts(page, pageSize, order, orderBy, filters, null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -58,7 +59,8 @@ func handleGetContact(r *fastglue.Request) error {
 	if id <= 0 {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.invalid", "name", "`id`"), nil, envelope.InputError)
 	}
-	c, err := app.user.GetContact(id, "")
+	orgID := getOrganizationID(r)
+	c, err := app.user.GetContact(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -75,7 +77,8 @@ func handleUpdateContact(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.invalid", "name", "`id`"), nil, envelope.InputError)
 	}
 
-	contact, err := app.user.GetContact(id, "")
+	orgID := getOrganizationID(r)
+	contact, err := app.user.GetContact(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -135,7 +138,7 @@ func handleUpdateContact(r *fastglue.Request) error {
 	}
 
 	// Another contact with same new email?
-	existingContact, _ := app.user.GetContact(0, email)
+	existingContact, _ := app.user.GetContact(0, email, null.IntFrom(orgID))
 	if existingContact.ID > 0 && existingContact.ID != id {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("contact.alreadyExistsWithEmail"), nil, envelope.InputError)
 	}
@@ -149,7 +152,7 @@ func handleUpdateContact(r *fastglue.Request) error {
 		PhoneNumberCountryCode: null.NewString(phoneNumberCountryCode, phoneNumberCountryCode != ""),
 	}
 
-	if err := app.user.UpdateContact(id, contactToUpdate); err != nil {
+	if err := app.user.UpdateContact(id, contactToUpdate, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
@@ -170,7 +173,7 @@ func handleUpdateContact(r *fastglue.Request) error {
 	}
 
 	// Refetch contact and return it
-	contact, err = app.user.GetContact(id, "")
+	contact, err = app.user.GetContact(id, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -186,7 +189,8 @@ func handleGetContactNotes(r *fastglue.Request) error {
 	if contactID <= 0 {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.invalid", "name", "`id`"), nil, envelope.InputError)
 	}
-	notes, err := app.user.GetNotes(contactID)
+	orgID := getOrganizationID(r)
+	notes, err := app.user.GetNotes(contactID, orgID)
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -207,11 +211,12 @@ func handleCreateContactNote(r *fastglue.Request) error {
 	if len(req.Note) == 0 {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.empty", "name", "note"), nil, envelope.InputError)
 	}
-	n, err := app.user.CreateNote(contactID, auser.ID, req.Note)
+	orgID := getOrganizationID(r)
+	n, err := app.user.CreateNote(contactID, auser.ID, req.Note, orgID)
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
-	n, err = app.user.GetNote(n.ID)
+	n, err = app.user.GetNote(n.ID, orgID)
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
@@ -233,14 +238,15 @@ func handleDeleteContactNote(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.Ts("globals.messages.invalid", "name", "`note_id`"), nil, envelope.InputError)
 	}
 
-	agent, err := app.user.GetAgent(auser.ID, "")
+	orgID := getOrganizationID(r)
+	agent, err := app.user.GetAgent(auser.ID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
 	// Allow deletion of only own notes and not those created by others, but also allow `Admin` to delete any note.
 	if !agent.HasAdminRole() {
-		note, err := app.user.GetNote(noteID)
+		note, err := app.user.GetNote(noteID, orgID)
 		if err != nil {
 			return sendErrorEnvelope(r, err)
 		}
@@ -251,7 +257,7 @@ func handleDeleteContactNote(r *fastglue.Request) error {
 
 	app.lo.Info("deleting contact note", "note_id", noteID, "contact_id", contactID, "actor_id", auser.ID)
 
-	if err := app.user.DeleteNote(noteID, contactID); err != nil {
+	if err := app.user.DeleteNote(noteID, contactID, orgID); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 	return r.SendEnvelope(true)
@@ -274,13 +280,14 @@ func handleBlockContact(r *fastglue.Request) error {
 		return sendErrorEnvelope(r, envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.errorParsing", "name", "{globals.terms.request}"), nil))
 	}
 
+	orgID := getOrganizationID(r)
 	app.lo.Info("setting contact block status", "contact_id", contactID, "enabled", req.Enabled, "actor_id", auser.ID)
 
-	if err := app.user.ToggleEnabled(contactID, models.UserTypeContact, req.Enabled); err != nil {
+	if err := app.user.ToggleEnabled(contactID, models.UserTypeContact, req.Enabled, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
-	contact, err := app.user.GetContact(contactID, "")
+	contact, err := app.user.GetContact(contactID, "", null.IntFrom(orgID))
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}

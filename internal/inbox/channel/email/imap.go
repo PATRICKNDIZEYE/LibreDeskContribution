@@ -344,7 +344,9 @@ func (e *Email) processEnvelope(ctx context.Context, client *imapclient.Client, 
 	}
 
 	// Check if contact with this email is blocked / disabed, if so, ignore the message.
-	if contact, err := e.userStore.GetContact(0, fromAddress); err != nil {
+	// Note: organization_id is not available here, so we pass NULL which allows cross-org lookup
+	// This is fine for checking if a contact is blocked
+	if contact, err := e.userStore.GetContact(0, fromAddress, null.Int{}); err != nil {
 		envErr, ok := err.(envelope.Error)
 		if !ok || envErr.ErrorType != envelope.NotFoundError {
 			e.lo.Error("error checking if user is blocked", "email", fromAddress, "error", err)

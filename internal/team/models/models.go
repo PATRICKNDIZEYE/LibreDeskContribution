@@ -13,6 +13,7 @@ type Team struct {
 	ID                           int         `db:"id" json:"id"`
 	CreatedAt                    time.Time   `db:"created_at" json:"created_at"`
 	UpdatedAt                    time.Time   `db:"updated_at" json:"updated_at"`
+	OrganizationID               int         `db:"organization_id" json:"organization_id"`
 	Emoji                        null.String `db:"emoji" json:"emoji"`
 	Name                         string      `db:"name" json:"name"`
 	ConversationAssignmentType   string      `db:"conversation_assignment_type" json:"conversation_assignment_type"`

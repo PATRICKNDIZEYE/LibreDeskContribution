@@ -6,9 +6,9 @@ import (
 )
 
 // GetNotes returns all notes for a user.
-func (u *Manager) GetNotes(id int) ([]models.Note, error) {
+func (u *Manager) GetNotes(id int, organizationID int) ([]models.Note, error) {
 	var notes = make([]models.Note, 0)
-	if err := u.q.GetNotes.Select(&notes, id); err != nil {
+	if err := u.q.GetNotes.Select(&notes, id, organizationID); err != nil {
 		u.lo.Error("error fetching user notes", "error", err)
 		return notes, envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorFetching", "name", u.i18n.P("globals.terms.note")), nil)
 	}
@@ -16,9 +16,9 @@ func (u *Manager) GetNotes(id int) ([]models.Note, error) {
 }
 
 // GetNote returns a note by its ID.
-func (u *Manager) GetNote(id int) (models.Note, error) {
+func (u *Manager) GetNote(id int, organizationID int) (models.Note, error) {
 	var note models.Note
-	if err := u.q.GetNote.Get(&note, id); err != nil {
+	if err := u.q.GetNote.Get(&note, id, organizationID); err != nil {
 		u.lo.Error("error fetching user note", "error", err)
 		return note, envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorFetching", "name", u.i18n.P("globals.terms.note")), nil)
 	}
@@ -26,9 +26,9 @@ func (u *Manager) GetNote(id int) (models.Note, error) {
 }
 
 // CreateNote creates a new note for a user.
-func (u *Manager) CreateNote(userID, authorID int, note string) (models.Note, error) {
+func (u *Manager) CreateNote(userID, authorID int, note string, organizationID int) (models.Note, error) {
 	var createdNote models.Note
-	if err := u.q.InsertNote.Get(&createdNote, userID, authorID, note); err != nil {
+	if err := u.q.InsertNote.Get(&createdNote, userID, authorID, note, organizationID); err != nil {
 		u.lo.Error("error creating user note", "error", err)
 		return createdNote, envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorCreating", "name", u.i18n.P("globals.terms.note")), nil)
 	}
@@ -36,8 +36,8 @@ func (u *Manager) CreateNote(userID, authorID int, note string) (models.Note, er
 }
 
 // DeleteNote deletes a note for a user.
-func (u *Manager) DeleteNote(noteID int, contactID int) error {
-	if _, err := u.q.DeleteNote.Exec(noteID, contactID); err != nil {
+func (u *Manager) DeleteNote(noteID int, contactID int, organizationID int) error {
+	if _, err := u.q.DeleteNote.Exec(noteID, contactID, organizationID); err != nil {
 		u.lo.Error("error deleting user note", "error", err)
 		return envelope.NewError(envelope.GeneralError, u.i18n.Ts("globals.messages.errorDeleting", "name", u.i18n.P("globals.terms.note")), nil)
 	}

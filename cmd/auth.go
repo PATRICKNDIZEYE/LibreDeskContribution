@@ -8,6 +8,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/stringutil"
 	realip "github.com/ferluci/fast-realip"
 	"github.com/valyala/fasthttp"
+	"github.com/volatiletech/null/v9"
 	"github.com/zerodha/fastglue"
 )
 
@@ -84,28 +85,35 @@ func handleOIDCCallback(r *fastglue.Request) error {
 	}
 
 	// Lookup the user by email and set the session.
-	user, err := app.user.GetAgent(0, claims.Email)
+	// For OIDC, we don't know the organization_id yet, so we pass NULL
+	// The query allows NULL which will find the user across organizations
+	user, err := app.user.GetAgent(0, claims.Email, null.Int{})
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
+	orgID := 0
+	if user.OrganizationID.Valid {
+		orgID = user.OrganizationID.Int
+	}
 	if err := app.auth.SaveSession(amodels.User{
-		ID:        user.ID,
-		Email:     user.Email.String,
-		FirstName: user.FirstName,
-		LastName:  user.LastName,
+		ID:             user.ID,
+		OrganizationID: orgID,
+		Email:          user.Email.String,
+		FirstName:      user.FirstName,
+		LastName:       user.LastName,
 	}, r); err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError,
 			app.i18n.Ts("globals.messages.errorSaving", "name", "{globals.terms.session}"), nil, envelope.GeneralError)
 	}
 
 	// Update last login time.
-	if err := app.user.UpdateLastLoginAt(user.ID); err != nil {
+	if err := app.user.UpdateLastLoginAt(user.ID, null.IntFrom(orgID)); err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 
 	// Insert activity log.
-	if err := app.activityLog.Login(user.ID, user.Email.String, ip); err != nil {
+	if err := app.activityLog.Login(user.ID, user.Email.String, ip, orgID); err != nil {
 		app.lo.Error("error creating login activity log", "error", err)
 	}
 

@@ -68,6 +68,9 @@
         <div v-if="selectedChannel === 'email'">
           <EmailInboxForm :initial-values="{}" :submitForm="submitForm" :isLoading="isLoading" />
         </div>
+        <div v-else-if="selectedChannel === 'widget'">
+          <WidgetInboxForm :initial-values="{}" :submitForm="submitWidgetForm" :isLoading="isLoading" />
+        </div>
       </div>
 
       <div v-else>
@@ -84,7 +87,7 @@ import { ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { useRouter } from 'vue-router'
 import { CustomBreadcrumb } from '@/components/ui/breadcrumb/index.js'
-import { Check, Mail } from 'lucide-vue-next'
+import { Check, Mail, MessageSquare } from 'lucide-vue-next'
 import MenuCard from '@/components/layout/MenuCard.vue'
 import {
   Stepper,
@@ -94,6 +97,7 @@ import {
   StepperTitle
 } from '@/components/ui/stepper'
 import EmailInboxForm from '@/features/admin/inbox/EmailInboxForm.vue'
+import WidgetInboxForm from '@/features/admin/inbox/WidgetInboxForm.vue'
 import api from '@/api'
 import { EMITTER_EVENTS } from '@/constants/emitterEvents.js'
 import { useEmitter } from '@/composables/useEmitter'
@@ -133,12 +137,22 @@ const selectEmailChannel = () => {
   selectChannel('email')
 }
 
+const selectWidgetChannel = () => {
+  selectChannel('widget')
+}
+
 const channels = [
   {
     title: t('globals.terms.email'),
     subTitle: t('admin.inbox.createEmailInbox'),
     onClick: selectEmailChannel,
     icon: Mail
+  },
+  {
+    title: t('globals.terms.widget'),
+    subTitle: t('admin.inbox.createWidgetInbox'),
+    onClick: selectWidgetChannel,
+    icon: MessageSquare
   }
 ]
 
@@ -160,6 +174,20 @@ const submitForm = (values) => {
     config: {
       imap: [values.imap],
       smtp: [values.smtp]
+    }
+  }
+  createInbox(payload)
+}
+
+const submitWidgetForm = (values) => {
+  const payload = {
+    name: values.name,
+    from: '', // Widget inboxes don't need a from email
+    channel: 'widget',
+    enabled: values.enabled !== undefined ? values.enabled : true,
+    csat_enabled: values.csat_enabled !== undefined ? values.csat_enabled : false,
+    config: {
+      webhook_secret: values.webhook_secret
     }
   }
   createInbox(payload)

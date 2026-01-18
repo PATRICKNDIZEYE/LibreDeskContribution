@@ -36,6 +36,11 @@ func initHandlers(g *fastglue.Fastglue, hub *ws.Hub) {
 	g.GET("/api/v1/settings/notifications/email", perm(handleGetEmailNotificationSettings, "notification_settings:manage"))
 	g.PUT("/api/v1/settings/notifications/email", perm(handleUpdateEmailNotificationSettings, "notification_settings:manage"))
 
+	// Organizations.
+	g.GET("/api/v1/organizations", auth(handleGetOrganizations))
+	g.POST("/api/v1/organizations", auth(handleCreateOrganization))
+	g.PUT("/api/v1/organizations/{id}", auth(handleUpdateOrganization))
+
 	// OpenID connect single sign-on.
 	g.GET("/api/v1/oidc", perm(handleGetAllOIDC, "oidc:manage"))
 	g.POST("/api/v1/oidc", perm(handleCreateOIDC, "oidc:manage"))
@@ -169,6 +174,11 @@ func initHandlers(g *fastglue.Fastglue, hub *ws.Hub) {
 	// OAuth endpoints for email inboxes.
 	g.POST("/api/v1/inboxes/oauth/{provider}/authorize", perm(handleOAuthAuthorize, "inboxes:manage"))
 	g.GET("/api/v1/inboxes/oauth/{provider}/callback", perm(handleOAuthCallback, "inboxes:manage"))
+
+	// Widget webhook endpoint (public, no auth - uses HMAC signature)
+	g.OPTIONS("/api/v1/widget/webhook/{id}", cors(handleWidgetWebhook))
+	g.POST("/api/v1/widget/webhook/{id}", cors(handleWidgetWebhook))
+	g.GET("/api/v1/widget/webhook/{id}", cors(handleWidgetWebhook))
 
 	// Roles.
 	g.GET("/api/v1/roles", auth(handleGetRoles))
